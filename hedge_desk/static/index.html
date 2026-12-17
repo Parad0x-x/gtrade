@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0c10">
+<title>gtrade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@500;600;700&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --shell: #0b0c10; --card: #17191f; --well: #22252d; --line: #2a2e37;
+    --ink: #f3f4f7; --soft: #969dac;
+    --green: #62d67b; --green-fill: #5ccb72; --green-tint: #15301d;
+    --red: #ff6f8b; --red-fill: #ee4266; --red-tint: #3a1620;
+    --blue: #6fabff; --blue-fill: #3b8cf5; --blue-tint: #13284a;
+    --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--shell); color: var(--ink);
+    font: 14px/1.35 Geist, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  }
+  h1, h2, h3, p, ul, dl, dd { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  button { font: inherit; cursor: pointer; border: 0; color: inherit; }
+  :focus-visible { outline: 3px solid var(--blue-fill); outline-offset: 2px; }
+  .up { color: var(--green); } .down { color: var(--red); } .soft { color: var(--soft); } .blue { color: var(--blue); }
+  .cap, h2, .head p { font: 600 10.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+
+  .page { max-width: 470px; margin: 0 auto; padding: 12px 7px 28px; }
+  .top { display: flex; align-items: center; gap: 11px; padding: 2px 2px 11px; }
+  .top > svg { width: 44px; height: 44px; flex: none; }
+  h1 { font-size: 29px; font-weight: 900; letter-spacing: -.035em; line-height: 1; }
+  .top .cap { margin-top: 4px; white-space: nowrap; }
+  #mode { color: var(--red); font-weight: 700; }
+  #pollBtn {
+    margin-left: auto; background: var(--card); border-radius: 99px; padding: 5px 13px 5px 6px; min-height: 40px;
+    font-weight: 700; font-size: 13.5px; white-space: nowrap; display: flex; align-items: center; gap: 7px;
+  }
+  #pollBtn svg { width: 29px; height: 29px; }
+  #pollBtn::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8fdc9c; }
+  #pollBtn:hover:not(:disabled) { background: var(--blue-tint); }
+  #pollBtn:disabled { color: var(--soft); cursor: default; }
+  #pollBtn:disabled::after { background: #f5a623; }
+
+  main { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+  .col { display: contents; }
+  /* Phones show one column in the order of the reference; desktop uses the two columns as written. */
+  #hedge, #real, #guard { order: 1; } main > details { order: 2; }
+  section { position: relative; background: var(--card); border-radius: 20px; padding: 13px 14px; box-shadow: 0 1px 3px #1a24380f; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .head p { text-transform: none; letter-spacing: 0; font-size: 11px; white-space: nowrap; }
+  .head b { color: var(--ink); } .head b.r { color: var(--red); }
+  .live { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--red-fill); color: #fff; border-radius: 16px; padding: 11px 14px; margin-bottom: 9px; font-weight: 600; }
+  .live button { margin-left: auto; background: #fff; color: #b0002a; border-radius: 99px; padding: 6px 13px; font-weight: 700; }
+  .alert { background: var(--red-tint); color: #ffb3c3; border-radius: 16px; padding: 11px 14px; margin-bottom: 9px; font-weight: 500; }
+  .empty { color: var(--soft); padding: 12px 0; }
+
+  /* Balance */
+  .bal-top { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13.5px; padding-right: 66px; white-space: nowrap; }
+  .sim { background: var(--ink); color: var(--shell); border-radius: 6px; padding: 3px 7px; font: 700 10.5px var(--mono); letter-spacing: .04em; }
+  .mult { position: absolute; right: 12px; top: 10px; background: var(--green-fill); color: #06280f; border-radius: 99px; padding: 4px 11px; font-weight: 800; font-size: 15.5px; }
+  .mult.down { background: #ffb3c3; color: #6d0b22; }
+  .mult.flat { background: #2c3039; color: var(--ink); }
+  .bal { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; }
+  .big { display: flex; align-items: baseline; font-size: 54px; font-weight: 900; letter-spacing: -.045em; line-height: 1; height: 1em; white-space: nowrap; }
+  .big.long { font-size: 42px; }
+  .big small { display: flex; font-size: .5em; font-weight: 700; color: #8b92a1; letter-spacing: -.02em; margin-left: 3px; }
+  .digit { height: 1em; overflow: hidden; align-self: flex-end; }
+  .big small .digit { margin-bottom: .14em; }
+  .digit i { display: block; font-style: normal; white-space: pre; line-height: 1; transition: transform .9s cubic-bezier(.2, .9, .25, 1); }
+  .delta { margin-top: 5px; font-weight: 700; font-size: 14.5px; white-space: nowrap; }
+  .delta small { font: 600 11px var(--mono); color: var(--soft); margin-left: 5px; }
+  .rings { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 12px; }
+  .rings svg { width: 76px; height: 76px; }
+  .rings circle { fill: none; stroke-width: 11; }
+  .rings dt { font: 600 9.5px/1.2 var(--mono); letter-spacing: .04em; color: var(--soft); }
+  .rings dd { font-weight: 800; font-size: 14.5px; line-height: 1.1; margin-bottom: 3px; }
+  .chips { display: flex; gap: 6px; margin-top: 8px; }
+  .chip { background: var(--well); border-radius: 99px; padding: 5px 9px; font: 600 11.5px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
+  .chip.b { background: var(--blue-tint); color: #9cc5ff; }
+  .chip.b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--blue-fill); margin-right: 5px; }
+  .chip.g { background: var(--green-tint); color: #8be59d; } .chip.r { background: var(--red-tint); color: #ff9db0; }
+  .chip:last-child { margin-left: auto; }
+  #chart { position: relative; height: 46px; margin-top: 9px; border-bottom: 1.5px dotted #434956; }
+  #chart svg { width: 100%; height: 100%; display: block; overflow: visible; touch-action: pan-y; }
+  .tip { position: absolute; bottom: 100%; display: none; pointer-events: none; background: var(--ink); color: var(--shell); border-radius: 12px; padding: 8px 11px; font-size: 12px; width: 158px; z-index: 5; }
+  .tip div { display: flex; justify-content: space-between; }
+  .squares { position: relative; display: grid; grid-template-columns: repeat(40, 1fr); gap: 2px; margin-top: 8px; }
+  .squares i { aspect-ratio: 1; border-radius: 28%; background: #262a33; }
+  .squares .g { background: #6fcf7f; } .squares .r { background: #7d3344; } .squares .rr { background: #f0616f; }
+  .last { position: absolute; top: -15px; transform: translateX(-50%); background: #55b96a; color: #04210c; border-radius: 99px; padding: 2px 9px; font: 700 10.5px var(--mono); white-space: nowrap; }
+  .last.r { background: #ff9db0; color: #5f0a1e; }
+
+  /* Relay: six agents in a snake, so each hop lands on a neighbour. */
+  .relay-card { background: #111318; padding: 13px 11px; }
+  .relay-card h2::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red-fill); margin-right: 5px; }
+  #motion { background: none; padding: 5px 0 5px 10px; margin: -5px 0; font: 600 11px var(--mono); color: var(--blue); }
+  .relay { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 11px; margin-top: 12px; }
+  .relay::before, .relay::after, .agent:first-child::before { content: ""; position: absolute; border: 0 solid #23477a; }
+  .relay::before { left: 14%; right: 14%; top: 27%; bottom: 25%; border-width: 6px 7px 6px 0; }
+  .relay::after { left: 23%; bottom: -13px; height: 14px; border-left-width: 7px; }
+  .relay:has(+ .call:not([hidden]))::after { display: none; }
+  .agent { position: relative; z-index: 1; background: var(--card); border-radius: 15px; padding: 6px 8px 5px; min-width: 0; box-shadow: 0 1px 4px #1a243814; }
+  .agent:first-child::before { right: 100%; top: 50%; width: 11px; border-top-width: 6px; }
+  .agent:nth-child(4) { order: 6; } .agent:nth-child(5) { order: 5; } .agent:nth-child(6) { order: 4; }
+  .who { display: flex; align-items: center; gap: 5px; margin-left: -3px; }
+  .who svg { width: 47px; height: 47px; flex: none; overflow: visible; }
+  .who h3 { font: 700 11px/1.2 var(--mono); letter-spacing: .02em; text-transform: uppercase; color: var(--c); }
+  .who p { margin-top: 2px; font-size: 11px; line-height: 1.1; color: var(--soft); }
+  .agent .n { font-size: 20px; font-weight: 900; letter-spacing: -.04em; line-height: 1.1; margin-top: 2px; white-space: nowrap; }
+  .agent .l { font: 600 9px/1.3 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+  .agent .e { font: 600 10.5px/1.35 var(--mono); letter-spacing: -.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spot { position: absolute; right: 7px; top: 51px; width: 27px; height: 27px; border: 1.5px dashed #3c424e; border-radius: 50%; }
+  .bars { display: flex; align-items: flex-end; gap: 1.5px; height: 12px; margin-top: 3px; }
+  .bars i { flex: 1; background: var(--fill); opacity: .35; border-radius: 1.5px 1.5px 0 0; }
+  .bars i:last-child { opacity: 1; }
+  .tag { position: absolute; z-index: 3; left: 50%; top: -9px; transform: translateX(-50%); border-radius: 99px; padding: 1px 8px; font: 700 9.5px/1.5 var(--mono); letter-spacing: .04em; color: #0c3d1a; background: #a5e2b0; white-space: nowrap; }
+  .tag.hold { background: #b9d6ff; color: #0a3c86; } .tag.stop { background: #ffb3c3; color: #6d0b22; }
+  .stamp {
+    position: absolute; z-index: 4; left: 50%; top: 46%; transform: translate(-50%, -50%) rotate(-8deg); visibility: hidden; text-align: center;
+    border: 2.5px solid var(--k); color: var(--k); background: #17191ff2; border-radius: 8px; padding: 4px 9px;
+    font: 700 13.5px/1.15 var(--mono); letter-spacing: .07em; white-space: nowrap; box-shadow: inset 0 0 0 1.5px #17191f, inset 0 0 0 2.5px var(--k);
+  }
+  .stamp small { display: block; font-size: 9px; letter-spacing: 0; }
+  .agent.on .stamp { visibility: visible; animation: slam .28s cubic-bezier(.2, 1.4, .5, 1); }
+  .agent.on { box-shadow: 0 0 0 2px var(--fill); }
+  .agent.on .who svg { animation: hop .4s; }
+  .playing .agent:not(.done) .tag { visibility: hidden; }
+  .fly { position: absolute; z-index: 6; left: 0; top: 0; width: 27px; height: 27px; font-size: 14px; border: 2px solid #17191f; box-shadow: 0 2px 8px #000a; transition: transform .5s cubic-bezier(.5, 0, .2, 1), opacity .3s; }
+  @keyframes hop { 40% { transform: translateY(-5px) rotate(-6deg); } }
+  @keyframes slam { from { transform: translate(-50%, -50%) rotate(-16deg) scale(1.9); opacity: 0; } }
+
+  .call { margin-top: 14px; font-size: 13px; overflow-wrap: anywhere; }
+
+  .movers { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; margin-top: 9px; }
+  .movers li { display: flex; justify-content: space-between; gap: 4px; background: var(--well); border-radius: 9px; padding: 5px 8px; font: 600 10.5px var(--mono); letter-spacing: -.03em; }
+  .movers b { overflow: hidden; text-overflow: ellipsis; }
+
+  .funnel { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 8px; }
+  .funnel > div { position: relative; }
+  .funnel > div + div::before { content: "›"; position: absolute; left: -10px; top: 15px; color: #6d7482; font-size: 15px; }
+  .funnel p { font: 600 9.5px var(--mono); letter-spacing: .02em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+  .funnel p::before, .tape li::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c); margin-right: 4px; flex: none; }
+  .funnel b { display: block; font-size: 21px; font-weight: 900; letter-spacing: -.04em; line-height: 1.25; }
+  .funnel > div:last-child b { color: var(--red); }
+  .track { height: 3.5px; border-radius: 9px; background: #262a33; }
+  .track i { display: block; height: 100%; border-radius: 9px; background: var(--c); }
+
+  /* Open hedge and tape */
+  .trades { display: grid; grid-template-columns: minmax(0, 1fr) 119px; gap: 10px; margin-top: 8px; }
+  .legs { display: grid; gap: 5px; align-content: start; }
+  .leg { position: relative; display: grid; grid-template-columns: 31px minmax(0, 1fr) 30px auto; gap: 7px; align-items: center; padding: 5px 0 8px; }
+  .coin { width: 31px; height: 31px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px; background: var(--c); }
+  .leg strong { font-size: 15.5px; font-weight: 800; letter-spacing: -.03em; display: block; line-height: 1.15; }
+  .leg span { font: 600 10.5px var(--mono); letter-spacing: -.03em; color: var(--soft); white-space: nowrap; }
+  .leg .r { text-align: right; } .leg .r strong { font-size: 16.5px; }
+  .leg > svg { width: 30px; height: 16px; overflow: visible; }
+  .leg .track { position: absolute; left: 38px; right: 0; bottom: 0; background: none; height: 2.5px; }
+  .free { border: 1.5px dashed #3c424e; border-radius: 10px; padding: 13px 4px; text-align: center; font: 500 11px var(--mono); letter-spacing: -.03em; color: var(--soft); }
+  .tape { border-left: 1px solid var(--line); padding-left: 9px; display: grid; gap: 5.5px; align-content: start; max-height: 158px; overflow: hidden; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
+  .tape li { display: flex; align-items: center; font: 600 10px/1.3 var(--mono); letter-spacing: -.03em; white-space: nowrap; }
+  .tape b { margin-left: auto; font-weight: 700; }
+  .why { color: var(--soft); margin-top: 8px; font-size: 12px; }
+  .solid { background: var(--ink); color: var(--shell); border-radius: 99px; padding: 10px 18px; font-weight: 600; margin-top: 10px; }
+  .bit { position: absolute; z-index: 7; left: 50%; top: 45%; width: 7px; height: 9px; border-radius: 2px; pointer-events: none; }
+
+  .guard { display: flex; gap: 11px; align-items: center; }
+  .switch { width: 44px; height: 26px; border-radius: 99px; background: #2f7fe8; position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #fff; right: 3px; top: 3px; }
+  .switch.off { background: var(--red-fill); } .switch.off::after { right: auto; left: 3px; }
+  .guard strong { display: block; font: 700 12.5px var(--mono); letter-spacing: 0; white-space: nowrap; margin-top: 2px; }
+  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; border-left: 1px solid var(--line); padding-left: 11px; }
+  .rules span { border: 1px solid #27446f; background: #13203a; color: #9cc5ff; border-radius: 8px; padding: 3px 2px; text-align: center; font: 700 10px var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+  .rules .fired { background: #1261cf; color: #fff; }
+
+  details { border-radius: 16px; background: var(--card); padding: 12px 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details h2 { margin-top: 16px; }
+  #links { margin-bottom: 9px; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px 28px; }
+  .links p, .links ol { margin: 8px 0 0; font-size: 13.5px; } .links ol { padding-left: 19px; display: grid; gap: 4px; }
+  .links a { color: var(--blue); } .links .solid { margin-right: 8px; }
+  .file { display: inline-block; cursor: pointer; } .file input { position: absolute; opacity: 0; width: 1px; height: 1px; } .file:focus-within { outline: 3px solid var(--blue-fill); outline-offset: 2px; }
+  .solid:disabled { opacity: .5; cursor: default; }
+  select { font: inherit; color: var(--ink); background: var(--well); border: 1px solid var(--line); border-radius: 99px; padding: 9px 12px; margin-right: 8px; }
+  #linksMsg:not(:empty) { margin-top: 12px; font-weight: 600; }
+  .scroll { max-height: 260px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th { text-align: left; font-weight: 500; font-size: 12px; color: var(--soft); }
+  th, td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .num { text-align: right; padding-right: 0; }
+  .log li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .log time { display: block; font-size: 12px; color: var(--soft); }
+  dialog { width: min(440px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); padding: 18px; }
+  dialog::backdrop { background: #000a; }
+  dialog h3 { font-size: 20px; margin-bottom: 6px; } #ticket li { border-top: 1px solid var(--line); padding: 10px 0; margin-top: 8px; }
+  #linksMsg, #realMsg, #ticket li { overflow-wrap: anywhere; }
+  .type { background: var(--well); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; width: 130px; margin-right: 8px; }
+  #settings { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 8px; font-size: 13px; }
+  #settings dt { color: var(--soft); }
+  footer { color: var(--soft); font-size: 12px; text-align: center; padding: 14px 10px 0; }
+
+  @media (min-width: 960px) {
+    .page { max-width: 1320px; padding: 20px 28px 32px; }
+    .top { padding-bottom: 16px; } .top > svg { width: 52px; height: 52px; } h1 { font-size: 34px; }
+    #pollBtn { font-size: 15px; padding: 7px 17px 7px 8px; }
+    .cap, h2 { font-size: 12px; } .head p, #motion { font-size: 12.5px; }
+    main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
+    .col { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+    main > details { grid-column: 1 / -1; }
+    section { padding: 18px 20px; }
+    .mult { right: 18px; top: 15px; font-size: 17px; } .bal-top { font-size: 15px; }
+    .big { font-size: 76px; } .big.long { font-size: 60px; } .delta { font-size: 17px; } .delta small { font-size: 12.5px; }
+    .rings { gap: 14px; padding-top: 18px; } .rings svg { width: 104px; height: 104px; } .rings dt { font-size: 11px; } .rings dd { font-size: 18px; margin-bottom: 5px; }
+    .chip { font-size: 12.5px; padding: 6px 12px; } #chart { height: 92px; }
+    .relay-card { padding: 18px; } .relay { gap: 18px; margin-top: 16px; }
+    .relay::before { border-width: 7px 8px 7px 0; } .relay::after { bottom: -18px; height: 19px; border-left-width: 8px; }
+    .agent:first-child::before { width: 18px; border-top-width: 7px; }
+    .agent { padding: 10px 13px 9px; } .who { gap: 9px; } .who svg { width: 56px; height: 56px; }
+    .who h3 { font-size: 13px; } .who p { font-size: 12.5px; }
+    .agent .n { font-size: 27px; margin-top: 5px; } .agent .l { font-size: 10.5px; } .agent .e { font-size: 12px; } .bars { height: 20px; margin-top: 6px; }
+    .spot, .fly { width: 34px; height: 34px; } .spot { top: 70px; right: 12px; } .fly { font-size: 17px; }
+    .stamp { font-size: 17px; padding: 6px 13px; } .stamp small { font-size: 11px; } .tag { font-size: 10.5px; }
+    .call { font-size: 14.5px; }
+    .funnel { gap: 18px; } .funnel p { font-size: 11px; } .funnel b { font-size: 27px; } .funnel > div + div::before { left: -14px; top: 19px; }
+    .movers { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 7px; } .movers li { font-size: 12px; padding: 7px 10px; }
+    .trades { grid-template-columns: minmax(0, 1fr) 158px; gap: 16px; } .tape { max-height: 196px; padding-left: 14px; gap: 7px; } .tape li { font-size: 11.5px; }
+    .leg { grid-template-columns: 38px minmax(0, 1fr) 60px auto; gap: 12px; padding: 7px 0 10px; } .coin:not(.fly) { width: 38px; height: 38px; font-size: 19px; }
+    .leg > svg { width: 60px; height: 22px; } .leg strong { font-size: 17px; } .leg .r strong { font-size: 18px; } .leg span { font-size: 12px; } .leg .track { left: 50px; }
+    .guard strong { font-size: 14px; } .rules span { font-size: 11.5px; padding: 5px 4px; }
+  }
+  @media (min-width: 960px) and (max-width: 1239px) {
+    .trades { grid-template-columns: minmax(0, 1fr) 128px; gap: 10px; } .tape { padding-left: 9px; } .tape li { font-size: 10px; }
+    .leg { grid-template-columns: 34px minmax(0, 1fr) 26px auto; gap: 8px; } .coin:not(.fly) { width: 34px; height: 34px; } .leg > svg { width: 26px; } .leg .track { left: 42px; }
+    .guard { gap: 9px; } .guard strong { font-size: 12.5px; } .rules { padding-left: 9px; } .rules span { font-size: 9.5px; }
+  }
+  @media (max-width: 400px) {
+    h1 { font-size: 26px; } .big { font-size: 47px; } .big.long { font-size: 36px; } .rings { gap: 6px; } .rings svg { width: 68px; height: 68px; }
+    .chips { gap: 4px; } .chip { padding: 5px 7px; font-size: 10.5px; }
+    .relay-card { padding: 13px 8px; } .relay { gap: 12px 8px; }
+    .agent { padding: 6px 6px 5px; } .who { gap: 3px; } .who svg { width: 40px; height: 40px; } .who h3 { font-size: 10px; } .who p { font-size: 10px; }
+    .spot { top: 45px; } .stamp { font-size: 12px; padding: 4px 7px; }
+    .trades { grid-template-columns: minmax(0, 1fr) 108px; gap: 8px; } .tape { padding-left: 7px; } .tape li { font-size: 9.5px; }
+    .leg { grid-template-columns: 28px minmax(0, 1fr) 22px auto; gap: 5px; } .leg .coin { width: 28px; height: 28px; } .leg > svg { width: 22px; }
+    .leg strong { font-size: 14px; } .leg .r strong { font-size: 14.5px; } .leg span { font-size: 9.5px; }
+    .guard { gap: 8px; } .guard strong { font-size: 11px; } .rules { padding-left: 8px; gap: 4px; } .rules span { font-size: 9px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } #motion { display: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <svg viewBox="0 0 44 44" aria-hidden="true"><defs><radialGradient id="fg" cx=".35" cy=".25"><stop stop-color="#fff"/><stop offset="1" stop-color="#c9ccd3"/></radialGradient></defs><rect width="44" height="44" rx="11" fill="#22252d"/><rect x="6" y="9" width="32" height="28" rx="13" fill="url(#fg)"/><g fill="#16181d"><rect x="18" y="17" width="4.5" height="9" rx="2.2"/><rect x="28" y="17" width="4.5" height="9" rx="2.2"/></g></svg>
+    <div><h1>gtrade</h1><p class="cap"><span id="mode">Paper</span> · <span id="clock" role="status">loading</span></p></div>
+    <button id="pollBtn"><svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="15" fill="#13284a"/><path d="M21 12a7 7 0 1 0 .8 5M21.500 7.500V12H17" fill="none" stroke="#6fabff" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></svg>Poll now</button>
+  </header>
+  <div id="live" class="live" role="status" hidden><span id="liveText"></span><button id="liveStop" hidden>Stop automatic trading</button></div>
+  <div id="alert" class="alert" role="alert" hidden></div>
+  <details id="links" hidden>
+    <summary>Connections <span class="soft" id="linksNote"></span></summary>
+    <div class="links">
+      <div>
+        <h2>Coinbase <span id="cbState"></span></h2>
+        <p>Reads your coin balances so the desk hedges what you really hold. Start view only: a key that can trade is refused until you turn trading on, and one that can move money out is always refused.</p>
+        <div id="cbSetup">
+          <ol>
+            <li>Open <a href="https://portal.cdp.coinbase.com/api-keys/secret" target="_blank" rel="noopener noreferrer">Coinbase API keys</a> and press Create API key.</li>
+            <li>Under API restrictions, leave only <b>View</b> on. Turn Trade and Transfer off.</li>
+            <li>Under Advanced Settings, choose <b>ECDSA</b>.</li>
+            <li>Create it, press Download API key, then choose that file here.</li>
+          </ol>
+          <label class="solid file">Choose key file<input type="file" id="cbFile" accept=".json,application/json"></label>
+          <p class="why">The key is encrypted for your Windows login, stays on this PC and is only sent to Coinbase. Delete the downloaded file afterwards.</p>
+        </div>
+        <div id="trSetup" hidden>
+          <h2>Real trades <span id="trState"></span></h2>
+          <p>Off. Once on, real money moves: the desk can sell coins you hold for USDC and buy the same coins back, at most $10 open, 4 trades a day, and no new trades after a $2 loss. It starts by asking you to <b>approve each trade</b>. Letting it trade by itself is a separate choice you can make later.</p>
+          <p class="why"><b>Before you turn it on:</b> keep this PC on, awake and online while trading is on. The desk keeps Windows from sleeping, but if the PC is shut down, goes offline or gtrade is quit while a real hedge is open, nothing buys it back. To buy back yourself, on Coinbase buy the same coin with the USDC the hedge sold.</p>
+          <div id="trSteps">
+            <ol>
+              <li>Create another Coinbase API key like the first, in the same portfolio, with <b>View</b> and <b>Trade</b> on and <b>Transfer off</b>.</li>
+              <li>Type LIVE ON, then choose the new key file.</li>
+            </ol>
+            <p><input class="type" id="trType" aria-label="Type LIVE ON to confirm" placeholder="LIVE ON" autocomplete="off"><label class="solid file">Choose trading key<input type="file" id="trFile" accept=".json,application/json"></label></p>
+          </div>
+        </div>
+        <button class="solid" id="cbOff" hidden>Disconnect Coinbase</button>
+      </div>
+      <div id="gbBox">
+        <h2>Grok Bot <span id="gbState"></span></h2>
+        <p>Lets a bot in your own Grok Bot app make the hedge calls. The desk sends it your holdings and prices about every 15 minutes.</p>
+        <ol id="gbSteps">
+          <li>Install the Grok Bot app on this PC and sign in.</li>
+          <li>Create a new bot just for this, such as Hedge. Do not give it a wallet or exchange.</li>
+          <li>Press Find my bots and pick it.</li>
+        </ol>
+        <p class="row"><button class="solid" id="gbFind">Find my bots</button><select id="gbPick" aria-label="Bot" hidden></select><button class="solid" id="gbUse" hidden>Use this bot</button><button class="solid" id="gbOff" hidden>Use simple rules instead</button></p>
+      </div>
+    </div>
+    <p id="linksMsg" role="status"></p>
+  </details>
+  <main>
+    <div class="col">
+    <section aria-label="Balance">
+      <div id="balance"></div>
+      <div id="chart"></div>
+      <div class="squares" id="squares" role="img"></div>
+    </section>
+    <section id="hedge"></section>
+    <section id="real" hidden>
+      <div class="head"><h2>Real trades · <span class="blue" id="realOpen"></span></h2><p id="realNote"></p></div>
+      <p class="why" id="realText"></p>
+      <button class="solid" id="realBtn"></button> <button class="solid" id="autoBtn"></button>
+      <p class="why" id="realMsg" role="status"></p>
+      <ul class="log" id="realLog"></ul>
+    </section>
+    <section id="guard"></section>
+    </div>
+    <div class="col">
+    <section class="relay-card">
+      <div class="head"><h2>Agent relay · <span class="blue" id="relayAt">waiting</span></h2><p><span id="relayNote"></span><button id="motion" aria-label="Pause the relay animation">pause</button></p></div>
+      <div class="relay" id="relay"></div>
+      <p class="call" id="call" hidden></p>
+      <p class="why" id="coach" hidden></p>
+    </section>
+    <section>
+      <div class="head"><h2 id="funnelTitle">Poll funnel</h2><p id="funnelNote"></p></div>
+      <div class="funnel" id="funnel"></div>
+    </section>
+    <section id="market" hidden>
+      <div class="head"><h2>Market shortlist</h2><p id="marketNote"></p></div>
+      <ul class="movers" id="movers"></ul>
+    </section>
+    </div>
+    <details>
+      <summary>Coins, log and settings</summary>
+      <h2>Your coins</h2><table id="holdings"></table>
+      <div id="coachBox" hidden><h2>Coach: growth against never hedging, on years it had not seen</h2><table id="coachTests"></table></div>
+      <h2>Log</h2><ul class="log scroll" id="log"></ul>
+      <h2>Balance by poll</h2><div id="chartTable" class="scroll"></div>
+      <h2>Settings (edit the file, then restart)</h2><dl id="settings"></dl>
+    </details>
+  </main>
+  <dialog id="ticketBox" aria-labelledby="ticketTitle">
+    <h3 id="ticketTitle"></h3>
+    <p class="soft">Real money on your Coinbase account. Each order fills at its limit price or better; any part that cannot is cancelled.</p>
+    <ul id="ticket"></ul>
+    <button class="solid" id="ticketGo"></button> <button class="solid" id="ticketNo">Cancel</button>
+  </dialog>
+  <footer>Nothing real is bought or sold unless you turn trading on. Paper results ignore fees and slippage.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const usd = (v, d = 2) => v == null ? "n/a" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const signed = (v, d) => v == null ? "n/a" : (v > 0 ? "+" : "") + usd(v, d);
+const fine = (v) => Math.abs(v) < .00005 ? "$0.00" : signed(v, Math.abs(v) < .001 ? 4 : Math.abs(v) < .1 ? 3 : 2); // A $10 book moves in tenths of a cent.
+const pct = (v, d = 1) => v == null ? "n/a" : v.toFixed(d) + "%";
+const tone = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const when = (ts) => new Date(ts * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const clock = (ts) => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const ago = (s) => s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Order matters: it is the order the engine runs its checks in.
+const AGENTS = [
+  { seat: "WATCHER", role: "scans prices", c: "#6fabff", fill: "#3b8cf5", shape: '<rect x="13" y="14" width="22" height="20" rx="6" transform="rotate(8 24 24)"/>', eyes: '<path d="M18 23q2-3 4 0M26 24q2-3 4 0"/>' },
+  { seat: "MEASURE", role: "sizes the dip", c: "#e6e8ee", fill: "#e6e8ee", eye: "#17191f", shape: '<circle cx="24" cy="24" r="12.500"/>', eyes: '<path d="M18 23q2-3 4 0M26 23q2-3 4 0"/>' },
+  { seat: "TRIGGER", role: "spots trouble", c: "#b794ff", fill: "#9d6bf2", shape: '<rect x="14.500" y="14.500" width="19" height="19" rx="5" transform="rotate(35 24 24)"/>', eyes: '<path d="M21 21v4M27 21v4"/>' },
+  { seat: "HEDGER", role: "sizes hedge", c: "#5fd3c2", fill: "#45bfae", shape: '<rect x="13" y="13" width="22" height="22" rx="6"/>', eyes: '<path d="M20.500 21v5M27.500 21v5"/>' },
+  { seat: "RISK", role: "can say no", c: "#f5b95c", fill: "#f2a93b", shape: '<circle cx="24" cy="17.500" r="6"/><circle cx="30" cy="21.500" r="6"/><circle cx="28" cy="29" r="6"/><circle cx="20" cy="29" r="6"/><circle cx="18" cy="21.500" r="6"/><circle cx="24" cy="24" r="7"/>', eyes: '<path d="M18.500 24q2-3 4 0M25.500 24q2-3 4 0"/>' },
+  { seat: "PUSH", role: "messages you", c: "#ff7aa8", fill: "#ee4a86", shape: '<path stroke-width="6" d="M24 15l9.500 16h-19z"/>', eyes: '<path d="M20 26q1.500-2 3 0M25.500 26q1.500-2 3 0"/>' },
+];
+const TRIGGER_SEAT = AGENTS[2], GROK_SEAT = { ...AGENTS[2], seat: "GROK", role: "makes the call" }; // With ENGINE grok, Grok replaces the fixed trigger.
+// A desk can ask a local model instead of Grok (GROK_BOT ollama:...), so the page must not credit Grok for its calls.
+const local = () => S.settings.engine === "grok" && S.settings.grok_bot.startsWith("ollama:");
+const named = (s) => local() ? s.replace(/\bGrok\b/g, "The model") : s;
+const REASONS = {
+  "between checks": "Prices updated. Grok's last call still stands until its next check.",
+  "grok holds": "Grok chose to change nothing",
+  "no answer": "Grok did not answer, so nothing changed",
+  "hedge changed while asking": "The hedge changed while Grok was thinking, so its answer was dropped",
+  calm: "Calm. No trigger fired, so there is nothing to do.",
+  "no data": "Stopped because a source had no data",
+  "hedge already open": "A hedge is already open, so the desk is holding it.",
+  "daily cap": "Daily proposal limit reached",
+  "funding too costly": "Funding is too costly to short",
+  "no executable exposure": "The book is too small for this hedge size",
+  "awaiting flat confirmation": "Waiting for you to confirm the hedge is closed",
+  "delivery unconfirmed": "Telegram did not confirm delivery",
+};
+const QUIET = new Set(["calm", "hedge already open", "between checks", "grok holds"]); // The desk worked and chose to do nothing.
+const COINS = { BTC: ["₿", "#f7931a"], ETH: ["Ξ", "#627eea"], SOL: ["S", "#12a594"], USDC: ["$", "#2775ca"] };
+const coin = (s) => COINS[s] || [esc(s[0]), "#626a7a"];
+const reasonText = (k) => named(REASONS[k.reason] || k.reason) + (k.detail ? `: ${k.detail}` : "");
+let opened = false, S = null, shownTs = null, shownRelay = null, shownTotal = null, timers = [], paused = false, replay = null, soon = 0;
+
+function warn(text) { $("alert").hidden = !text; $("alert").textContent = text || ""; }
+
+async function load() {
+  try {
+    const r = await fetch("/api/state");
+    if (!r.ok) throw new Error(r.status);
+    S = await r.json();
+  } catch {
+    $("clock").textContent = "offline";
+    $("pollBtn").disabled = false;
+    return warn("Can't reach the desk. If you run it on your PC, start it with: python -m hedge_desk app --settings settings.small.txt");
+  }
+  render();
+}
+
+function render() {
+  const set = S.settings, st = S.status, m = S.marks.at(-1), open = S.proposals.find((p) => p.slot);
+  const entry = open ? JSON.parse(open.prices) : {};
+  const hedgeValue = open ? Object.entries(open.quantities).reduce((t, [s, q]) => t + Math.max(0, q) * (m?.detail?.[s]?.price ?? entry[s]), 0) : 0;
+  const polls = [...new Set([...S.marks, ...S.stops, ...S.proposals].map((x) => x.ts))].sort((a, b) => a - b);
+  const pts = S.marks.filter((x) => x.hedge_pnl != null), moves = pts.slice(1).map((p, i) => p.hedge_pnl - pts[i].hedge_pnl);
+  const today = S.proposals.filter((p) => p.ts >= Math.floor(S.now / 86400) * 86400).length;
+  const fills = S.proposals.reduce((n, p) => n + Object.keys(p.quantities).length, 0);
+  const v = { set, m, open, entry, hedgeValue, polls, pts, moves, today, fills, fresh: polls.at(-1) !== shownTs };
+
+  $("mode").textContent = set.mode === "LIVE" ? "Live" : "Paper";
+  $("clock").textContent = st.polling ? "polling" : polls.length ? `${local() ? "model" : set.engine} · ${ago(S.now - polls.at(-1))}` : `${set.engine} · no poll`;
+  $("pollBtn").disabled = st.polling || set.mode === "LIVE";
+  // One late answer is normal; three in a row means it has stopped.
+  warn(st.error ? `Last poll failed: ${st.error}` : set.engine === "grok" && S.misses > 2 &&
+    named(`Grok has not answered the last ${S.misses} checks${S.answered ? `, since ${when(S.answered)}` : ""}. Prices still update, but the hedge stays as it is. ${S.calls[0].error}`));
+
+  AGENTS[2] = set.engine === "grok" ? { ...GROK_SEAT, ...(local() && { seat: "MODEL" }) } : TRIGGER_SEAT;
+  renderLinks(v); renderCall(v); renderCoach(v); clearTimeout(soon);
+  if (st.polling) soon = setTimeout(load, 4000); // Grok can take a few minutes to answer.
+  renderBalance(v); renderChart(v); renderFunnel(v); renderHedge(v); renderGuard(v);
+  // Same poll, same relay: leave the running animation alone.
+  const at = polls.at(-1), relay = [at, S.stops.some((k) => k.ts === at), S.proposals.some((p) => p.ts === at)].join();
+  if (relay !== shownRelay) renderRelay(v);
+  shownRelay = relay;
+  if (v.fresh && moves.at(-1) > 0) confetti();
+  shownTs = polls.at(-1);
+
+  $("holdings").innerHTML = m?.detail && m.holdings
+    ? `<tr><th>Coin</th><th class="num">Price</th><th class="num">Today</th><th class="num">You hold</th></tr>` + Object.entries(m.holdings).map(([s, q]) => {
+      const d = m.detail[s] || {};
+      return `<tr><td><b>${esc(s)}</b><br><span class="soft">${q}</span></td><td class="num">${usd(d.price)}</td>
+        <td class="num ${tone(d.change)}">${d.change == null ? "n/a" : (d.change > 0 ? "+" : "") + pct(d.change * 100)}</td><td class="num"><b>${usd(d.value)}</b></td></tr>`;
+    }).join("")
+    : `<tr><td class="soft">Your coins show up after the first poll.</td></tr>`;
+
+  const loud = S.stops.filter((k) => !QUIET.has(k.reason)), quiet = S.stops.length - loud.length;
+  const items = [...S.proposals.map((p) => ({ ts: p.ts, text: p.message })), ...loud.map((k) => ({ ts: k.ts, text: reasonText(k) }))].sort((a, b) => b.ts - a.ts);
+  $("log").innerHTML = (items.map((i) => `<li><time>${when(i.ts)}</time>${esc(i.text)}</li>`).join("") || `<li class="soft">No proposals or stops yet.</li>`)
+    + (quiet ? `<li class="soft">${quiet} routine polls not listed (calm, or holding a hedge).</li>` : "");
+  $("settings").innerHTML = Object.entries(set).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join("");
+}
+
+// Digits roll from the last shown value to the new one.
+function roll(el, text) {
+  const from = (shownTotal ?? text.replace(/\d/g, "0")).padStart(text.length, " ").slice(-text.length);
+  const draw = (part, off) => [...part].map((c, i) => /\d/.test(c)
+    ? `<span class="digit"><i data-to="${c}" style="transform:translateY(-${+from[off + i] || 0}em)">0\n1\n2\n3\n4\n5\n6\n7\n8\n9</i></span>` : `<span>${c}</span>`).join("");
+  const dot = text.indexOf(".");
+  el.innerHTML = `${draw(text.slice(0, dot), 0)}<small>${draw(text.slice(dot), dot)}</small>`;
+  el.classList.toggle("long", text.length > 6);
+  el.setAttribute("aria-label", text);
+  el.offsetHeight; // Commit the start position so the transition runs.
+  el.querySelectorAll("[data-to]").forEach((i) => { i.style.transform = `translateY(-${i.dataset.to}em)`; });
+  shownTotal = text;
+}
+
+function renderBalance({ set, m, open, hedgeValue, moves, fills }) {
+  if (!m) { $("balance").innerHTML = `<p class="empty">No balance yet. Press Poll now to read your coins and prices.</p>`; return; }
+  // Compare only with marks of the same holdings, so a deposit never looks like profit.
+  const key = JSON.stringify(m.holdings), first = S.marks.find((x) => JSON.stringify(x.holdings) === key);
+  const total = m.book + (m.hedge_pnl ?? 0), start = first.book + (first.hedge_pnl ?? 0), diff = total - start, gain = diff / start * 100;
+  const wins = moves.filter((d) => d > 0).length, losses = moves.filter((d) => d < 0).length;
+  const win = wins + losses ? wins / (wins + losses) * 100 : 0, share = m.book ? hedgeValue / m.book * 100 : 0;
+  const ring = (r, part, color) => {
+    const c = 2 * Math.PI * r, arc = `<circle stroke-linecap="round" cx="50" cy="50" r="${r}" stroke="${color}" stroke-dasharray="${Math.min(1, part) * c} ${c}" transform="rotate(-90 50 50)"/>`;
+    return `<circle cx="50" cy="50" r="${r}" stroke="${color}" opacity=".16"/>${part > 0 ? arc : ""}`;
+  };
+  const sameDay = new Date(first.ts * 1000).toDateString() === new Date(S.now * 1000).toDateString();
+  $("balance").innerHTML = `
+    <div class="bal-top"><span class="sim">${set.mode === "LIVE" ? "LIVE" : "SIM"}</span><span>Balance · started ${usd(start)} ${sameDay ? `at ${clock(first.ts)}` : new Date(first.ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></div>
+    <span class="mult ${total / start < .995 ? "down" : total / start < 1.005 ? "flat" : ""}">${(total / start).toFixed(2)}×</span>
+    <div class="bal">
+      <div><div class="big" id="total" role="img"></div>
+        <div class="delta ${tone(diff)}">${signed(diff)}<small>${gain > 0 ? "+" : ""}${pct(gain)} · ${clock(m.ts)}</small></div></div>
+      <div class="rings">
+        <svg viewBox="0 0 100 100" aria-hidden="true">${ring(44, Math.abs(gain) / 100, "#ee4266")}${ring(31, win / 100, "#5ccb72")}${ring(18, share / 100, "#3b8cf5")}</svg>
+        <dl><dt>PROFIT</dt><dd class="${tone(gain)}">${gain > 0 ? "+" : ""}${pct(gain)}</dd>
+          <dt title="Share of polls where the hedge gained">WIN</dt><dd class="up">${pct(win, 0)}</dd><dt>HEDGED</dt><dd class="blue">${pct(share, 0)}</dd></dl>
+      </div>
+    </div>
+    <div class="chips"><span class="chip b">${open ? Object.keys(open.quantities).length : 0} open</span>
+      <span class="chip" title="Polls where the hedge gained or lost"><span class="up">${wins} W</span> · <span class="down">${losses} L</span></span>
+      <span class="chip ${m.hedge_pnl > 0 ? "g" : m.hedge_pnl < 0 ? "r" : ""}">hedge ${signed(m.hedge_pnl)}</span><span class="chip">${fills} fills</span></div>`;
+  roll($("total"), usd(total));
+}
+
+function renderChart({ pts, moves }) {
+  const box = $("chart"), cells = moves.slice(-40), last = cells.at(-1), big = Math.max(...cells.map(Math.abs), 0) / 2;
+  $("squares").innerHTML = Array.from({ length: 40 }, (_, i) => `<i class="${cells[i] > 0 ? "g" : cells[i] < 0 ? (-cells[i] > big ? "rr" : "r") : ""}"></i>`).join("")
+    + (last ? `<span class="last ${last < 0 ? "r" : ""}" style="left:clamp(34px, ${(cells.length - .5) / 40 * 100}%, 100% - 34px)">${fine(last)}</span>` : "");
+  $("squares").title = "One square per poll: green when the hedge gained, red when it lost";
+  $("squares").setAttribute("aria-label", `Last ${cells.length} polls: the hedge gained in ${cells.filter((d) => d > 0).length} and lost in ${cells.filter((d) => d < 0).length}`);
+  if (pts.length < 2) {
+    box.innerHTML = `<p class="soft">The line starts after two polls.</p>`;
+    $("chartTable").innerHTML = "";
+    return;
+  }
+  const W = box.clientWidth, H = box.clientHeight, xs = pts.map((p) => p.ts), he = pts.map((p) => p.book + p.hedge_pnl);
+  const lo = Math.min(...he), hi = Math.max(...he);
+  const x = (t) => (t - xs[0]) / (xs.at(-1) - xs[0] || 1) * (W - 5), y = (v) => 5 + (hi - v) / (hi - lo || 1) * (H - 22);
+  const path = he.map((v, i) => `${i ? "L" : "M"}${x(xs[i]).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  box.innerHTML = `<svg role="img" aria-label="Balance with the hedge went from ${usd(he[0])} to ${usd(he.at(-1))}">
+    <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#5ccb72" stop-opacity=".28"/><stop offset="1" stop-color="#5ccb72" stop-opacity="0"/></linearGradient></defs>
+    <path d="${path}L${x(xs.at(-1))},${H}L0,${H}Z" fill="url(#area)"/>
+    <path d="${path}" fill="none" stroke="#5ccb72" stroke-width="2.200" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(xs.at(-1))}" cy="${y(he.at(-1))}" r="3.500" fill="#4dbd64"/>
+    <line id="xh" y1="0" y2="${H}" stroke="#f3f4f7" visibility="hidden"/></svg><div class="tip" id="tip"></div>`;
+  const svg = box.querySelector("svg"), tip = $("tip"), xh = $("xh");
+  svg.onpointermove = (e) => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    let i = 0; xs.forEach((t, j) => { if (Math.abs(x(t) - px) < Math.abs(x(xs[i]) - px)) i = j; });
+    const cx = x(xs[i]);
+    xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `${when(xs[i])}<div><span>With hedge</span><b>${usd(he[i])}</b></div><div><span>Without</span><b>${usd(pts[i].book)}</b></div>`;
+    tip.style.display = "block";
+    tip.style.left = Math.max(0, Math.min(W - 158, cx - 79)) + "px";
+  };
+  svg.onpointerleave = () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); };
+  $("chartTable").innerHTML = `<table><tr><th>Time</th><th class="num">With hedge</th><th class="num">Without</th></tr>${pts.slice(-300).reverse().map((p) =>
+    `<tr><td>${when(p.ts)}</td><td class="num">${usd(p.book + p.hedge_pnl)}</td><td class="num">${usd(p.book)}</td></tr>`).join("")}</table>`;
+}
+
+function renderRelay({ set, m, open, hedgeValue, polls, today }) {
+  const ts = polls.at(-1), stop = S.stops.find((k) => k.ts === ts), prop = S.proposals.find((p) => p.ts === ts);
+  const stopAt = !ts ? -1 : stop ? AGENTS.findIndex((a, i) => a.seat === stop.seat || i === 2 && ["GROK", "TRIGGER"].includes(stop.seat)) : prop ? 6 : 2; // No outcome yet: the poll is waiting at the decision.
+  const recent = S.marks.slice(-14), at = (list, seat) => recent.map((x) => list.some((k) => k.ts === x.ts && (!seat || k.seat === seat)) ? 1 : 0);
+  const heat = (x) => Math.max(x.dd / set.drawdown_trigger_pct, x.vol / set.vol_trigger_pct);
+  const coins = Object.keys(m?.holdings ?? {}), hot = m ? heat(m) : 0, share = m ? hedgeValue / m.book * 100 : 0;
+  const cause = m?.dd > set.drawdown_trigger_pct ? "drawdown" : "volatility", lastProp = S.proposals[0];
+  // While a hedge is open the engine skips from Trigger to Risk, so Hedger did nothing this poll.
+  const skipped = open && open.ts !== ts;
+  // number, label, event line, bars, ring share, stamp when it passed
+  const data = [
+    [S.marks.reduce((n, x) => n + Object.keys(x.detail ?? {}).length, 0).toLocaleString(), "prices read", m ? `${coins.length} coins ✓` : "no poll yet", recent.map((x) => x.book), 1, ["PRICED", `${coins.length} coins ✓`]],
+    [pct(m?.dd), "off peak", m ? `vol ${pct(m.vol, 0)}` : "", recent.map((x) => x.dd), (m?.dd ?? 0) / 100, ["MEASURED", `${pct(m?.dd)} off peak`]],
+    [m ? hot.toFixed(1) + "×" : "n/a", "trigger level", hot > 1 ? `${cause} ✓` : m ? "calm" : "waiting", recent.map(heat), hot, hot > 1 ? ["TRIGGERED", `${cause} ✓`] : ["CLEAR", "recovered ✓"]],
+    [usd(hedgeValue), "in hedge", open ? `${pct(share, 0)} of book` : "standing by", recent.map((x) => x.hedge_pnl ?? 0), share / 100, skipped ? null : ["SIZED", `${usd(hedgeValue)} ✓`]],
+    [`${today}/${set.daily_max_proposals}`, "used today", open ? "holding hedge" : "slot free", at(S.stops, "RISK"), today / set.daily_max_proposals, ["APPROVED", "limits ok ✓"]],
+    [S.proposals.length, "proposals", lastProp ? `${lastProp.action === "OPEN" ? "opened" : "closed"} a hedge` : "none sent", at(S.proposals), S.proposals.length ? 1 : 0, ["SENT", "you decide"]],
+  ];
+  const call = S.calls.find((c) => c.action);
+  if (set.engine === "grok") data[2] = [call?.action ?? "n/a", "last call", call ? ago(S.now - call.ts) : "not asked yet", recent.map(heat), call ? 1 : 0, [call?.action, named("Grok decided ✓")]];
+  if (S.scan) Object.assign(data[0], [S.scan.scanned, "coins scanned", `${S.scan.up} up today`, data[0][3], 1, ["SCANNED", `${S.scan.scanned} coins ✓`]]);
+  const end = !stop ? (prop ? null : ["THINKING", "no answer yet", "hold"]) : stop.seat === "GROK" && QUIET.has(stop.reason) ? ["HOLD", named("Grok's call"), "hold"] : stop.reason === "calm" ? ["CALM", "nothing to do", "hold"] : QUIET.has(stop.reason) ? ["HOLD", "hedge open ✓", "hold"] : ["STOPPED", stop.reason, "stop"];
+  const el = $("relay");
+  el.innerHTML = AGENTS.map((a, i) => {
+    const [n, label, event, vals, part, pass] = data[i], lo = Math.min(...vals), hi = Math.max(...vals);
+    const mark = i === stopAt ? end : i < stopAt ? pass : null, kind = i === stopAt ? end[2] : "";
+    const ink = kind === "hold" ? "#6fabff" : kind === "stop" ? "#ff6f8b" : i === 5 ? "#ff7aa8" : "#62d67b";
+    return `<article class="agent" style="--c:${a.c};--fill:${a.fill}"><div class="who"><svg viewBox="0 0 48 48" aria-hidden="true">
+        <g fill="none" stroke="${a.fill}" stroke-width="2.600"><circle cx="24" cy="24" r="21.500" opacity=".2"/><circle cx="24" cy="24" r="21.500" stroke-linecap="round" stroke-dasharray="${Math.min(1, part) * 135.1} 136" transform="rotate(-90 24 24)"/></g>
+        <g fill="${a.fill}" stroke="${a.fill}" stroke-width="0" stroke-linejoin="round">${a.shape}</g><g fill="none" stroke="${a.eye ?? "#fff"}" stroke-width="2" stroke-linecap="round">${a.eyes}</g></svg>
+        <div><h3>${a.seat}</h3><p>${a.role}</p></div></div>
+      <span class="spot" aria-hidden="true"></span><p class="n">${n}</p><p class="l">${label}</p><p class="e ${event.includes("✓") ? "up" : ""}">${event}</p>
+      <div class="bars" aria-hidden="true">${vals.map((x) => `<i style="height:${hi === lo ? 35 : 15 + (x - lo) / (hi - lo) * 85}%"></i>`).join("")}</div>
+      ${mark ? `<span class="tag ${kind}">${kind ? mark[0] : i === 5 ? "✓ SENT" : "✓ PASS"}</span><span class="stamp" style="--k:${ink}" aria-hidden="true">${mark[0]}<small>${esc(mark[1])}</small></span>` : ""}</article>`;
+  }).join("");
+  const dropped = S.stops.filter((k) => !QUIET.has(k.reason)).length;
+  $("relayAt").textContent = ts ? clock(ts) : "waiting";
+  $("relayNote").innerHTML = ts ? `<b>${polls.length}</b> polls · <b class="r">${dropped}</b> dropped` : "";
+  el.title = !ts ? "No polls yet." : stop ? reasonText(stop) : prop ? prop.message : "Waiting for a decision.";
+  replay = ts && coins.length ? { el, coins: coins.slice(0, 4), last: Math.min(5, stopAt) } : null;
+  play();
+}
+
+// Replays the latest real poll on a loop: the coins travel as far as that poll really got.
+function play() {
+  timers.forEach(clearTimeout); timers = [];
+  document.querySelectorAll(".fly").forEach((f) => f.remove());
+  if (!replay || replay.last < 0) return; // Nothing to replay, or a stop at a seat the board does not show.
+  const { el, coins, last } = replay, cards = [...el.querySelectorAll(".agent")], HOP = 900, GAP = 190;
+  cards.forEach((c) => c.classList.remove("on", "done"));
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const seat = (fly, i, k) => {
+    const spot = cards[i].querySelector(".spot"), x = cards[i].offsetLeft + cards[i].clientLeft + spot.offsetLeft, y = cards[i].offsetTop + spot.offsetTop;
+    fly.style.transform = `translate(${x - (i === last ? k * 9 : 0)}px, ${y}px)`;
+  };
+  const flies = coins.map((s, k) => {
+    const [glyph, color] = coin(s), fly = document.createElement("span");
+    fly.className = "fly coin"; fly.style.setProperty("--c", color); fly.textContent = glyph; fly.setAttribute("aria-hidden", "true");
+    fly.style.zIndex = 9 - k;
+    el.append(fly);
+    return fly;
+  });
+  if (paused || still.matches) { flies.forEach((f, k) => seat(f, last, k)); return; }
+  el.classList.add("playing");
+  flies.forEach((fly, k) => {
+    fly.style.transform = `translate(-22px, ${cards[0].offsetTop + 50}px)`; fly.style.opacity = 0;
+    for (let i = 0; i <= last; i++) later(300 + i * HOP + k * GAP, () => { fly.style.opacity = 1; seat(fly, i, k); });
+  });
+  for (let i = 0; i <= last; i++) {
+    later(700 + i * HOP, () => cards[i].classList.add("on"));
+    later(700 + i * HOP + (i === last ? 1900 : 800), () => cards[i].classList.replace("on", "done"));
+  }
+  const end = 700 + last * HOP + 1900;
+  later(end, () => el.classList.remove("playing"));
+  later(end + 3500, () => flies.forEach((f) => { f.style.opacity = 0; }));
+  later(end + 3900, play);
+}
+
+function confetti() {
+  if (still.matches) return;
+  for (let i = 0; i < 18; i++) {
+    const bit = document.createElement("i");
+    bit.className = "bit"; bit.style.background = ["#3b8cf5", "#5ccb72", "#f2a93b", "#ee4a86", "#9d6bf2"][i % 5];
+    $("hedge").append(bit);
+    bit.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${(Math.random() - .5) * 300}px, ${(Math.random() - .6) * 150}px) rotate(${Math.random() * 500}deg)`, opacity: 0 }],
+      { duration: 1500, easing: "cubic-bezier(.1,.8,.3,1)" }).onfinish = () => bit.remove();
+  }
+}
+
+function renderCall({ set }) {
+  const [last] = S.calls, call = S.calls.find((c) => c.action), el = $("call");
+  el.hidden = set.engine !== "grok";
+  el.innerHTML = (call ? `<b>${named("Grok")}, ${when(call.ts)}: ${call.action === "HEDGE" ? `hedge ${pct(Math.min(call.hedge_pct, set.max_hedge_pct), 0)} into ${esc(JSON.parse(call.picks).join(", ") || "USDC")}` : call.action.toLowerCase()}.</b> ${esc(call.reason)}` : named("Grok has not made a call yet."))
+    + (last?.error ? `<br><span class="down">Last try, ${when(last.ts)}, failed: ${esc(last.error)}</span>` : "");
+}
+
+function renderCoach({ set }) {
+  const c = S.coach, on = set.engine === "grok" && !!c, plus = (v) => `${v > 0 ? "+" : ""}${pct(v)}`;
+  $("coach").hidden = set.engine !== "grok"; $("coachBox").hidden = !on;
+  if (!on) { $("coach").textContent = "The coach has no training yet. The desk trains it once a day."; return; }
+  $("coach").innerHTML = `<b>Coach ${c.want == null ? "has no advice yet" : `leans ${c.want ? "hedged" : "unhedged"}`}</b>, from ${c.seen.toLocaleString()} past days like today. `
+    + `In tests it made ${plus(c.yearly_gain_vs_no_hedge_pct)} a year against never hedging; always hedging made ${plus(c.always_hedged_yearly_gain_pct)}. `
+    + named(c.passed_tests ? "It passed its tests. Grok still decides." : "Not proven, so Grok treats it as a hint.");
+  $("coachTests").innerHTML = `<tr><th>Year to</th><th class="num">Coach</th><th class="num">Simple rules</th><th class="num">Always hedged</th></tr>`
+    + c.tests.map((t) => `<tr><td>${esc(t.to)}</td>${["coach", "rules", "always"].map((k) => `<td class="num ${tone(t[k])}">${plus(t[k])}</td>`).join("")}</tr>`).join("");
+}
+
+function renderFunnel({ set, polls: all, open }) {
+  const polls = all.slice(-100), from = polls[0] ?? 0, marks = S.marks.filter((m) => m.ts >= from), sent = S.proposals.filter((p) => p.ts >= from).length;
+  const rows = [
+    ["Prices", marks.reduce((n, m) => n + Object.keys(m.detail ?? {}).length, 0), "#8b92a1"],
+    ["Polls", polls.length, "#9d6bf2"],
+    ["Tripped", marks.filter((m) => m.dd > set.drawdown_trigger_pct || m.vol > set.vol_trigger_pct).length, "#45bfae"],
+    ["Sent", sent, "#3b8cf5"],
+    ["Open", open ? 1 : 0, "#ee4a86"],
+  ];
+  const scan = S.scan, call = S.calls.find((c) => c.action);
+  if (scan) [["Scanned", scan.scanned], ["Liquid", scan.liquid], ["Shortlist", Object.keys(scan.shortlist).length], ["Picked", call ? JSON.parse(call.picks).length : 0], ["Open", open ? Object.values(open.quantities).filter((q) => q < 0).length : 0]]
+    .forEach((r, i) => { rows[i] = [...r, rows[i][2]]; });
+  const top = Math.max(...rows.map((r) => r[1]), 1);
+  $("market").hidden = !scan;
+  if (scan) {
+    $("marketNote").innerHTML = `<b>${scan.up}</b> up · <b class="r">${scan.scanned - scan.up}</b> flat or down`;
+    $("movers").innerHTML = Object.entries(scan.shortlist).map(([s, c]) => `<li><b>${esc(s)}</b><span class="${tone(c.change)}">${c.change > 0 ? "+" : ""}${pct(c.change)}</span></li>`).join("");
+  }
+  $("funnelTitle").textContent = scan ? `Coin funnel · ${clock(scan.ts)}` : polls.length ? `Poll funnel · since ${S.now - from < 72000 ? clock(from) : when(from)}` : "Poll funnel";
+  $("funnelNote").innerHTML = polls.length ? `sent on <b>${pct(sent / polls.length * 100, 0)}</b> of polls` : "";
+  $("funnel").innerHTML = rows.map(([l, n, c]) => `<div style="--c:${c}"><p>${l}</p><b>${n.toLocaleString()}</b><div class="track"><i style="width:${n ? Math.max(6, n / top * 100) : 0}%"></i></div></div>`).join("");
+}
+
+function renderHedge({ set, m, open, entry, hedgeValue, pts, fills }) {
+  const held = open ? pts.filter((p) => p.ts >= open.ts && p.detail) : [], legs = Object.entries(open?.quantities ?? {});
+  // Tape: paper fills, stops, and what each leg gained or lost at every recent poll.
+  const tape = S.proposals.flatMap((p) => {
+    const prices = JSON.parse(p.prices), opening = p.action === "OPEN";
+    return Object.entries(p.quantities).map(([s, q]) => ({ ts: p.ts, c: opening ? "#3b8cf5" : "#5ccb72", t: `${opening === q > 0 ? "SELL" : "BUY"} ${esc(s)}`, v: usd(Math.abs(q) * prices[s]), k: "blue" }));
+  }).concat(S.stops.filter((k) => !QUIET.has(k.reason)).map((k) => ({ ts: k.ts, c: "#ee4266", t: "STOP", v: k.seat.toLowerCase(), k: "down" })))
+    .concat(held.slice(-5).flatMap((p, i, a) => !i ? [] : legs.map(([s, q]) => {
+      const d = q * ((a[i - 1].detail[s]?.price ?? entry[s]) - (p.detail[s]?.price ?? entry[s]));
+      return { ts: p.ts, c: d < 0 ? "#ee4266" : "#5ccb72", t: `MARK ${s}`, v: fine(d), k: tone(d) };
+    })))
+    .sort((a, b) => b.ts - a.ts).slice(0, 10);
+  const spark = (s) => {
+    const way = open.quantities[s] > 0 ? -1 : 1, g = held.map((p) => way * (p.detail[s]?.price ?? entry[s])), lo = Math.min(...g), hi = Math.max(...g);
+    if (g.length < 2) return "<i></i>";
+    const up = g.at(-1) >= g[0];
+    return `<svg viewBox="0 0 30 16" preserveAspectRatio="none" aria-hidden="true"><polyline points="${g.map((v, i) => `${(i / (g.length - 1) * 30).toFixed(1)},${(15 - (v - lo) / (hi - lo || 1) * 14).toFixed(1)}`).join(" ")}" fill="none" stroke="${up ? "#5ccb72" : "#ee4266"}" stroke-width="1.800" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+  };
+  const rows = legs.map(([s, q]) => {
+    const [glyph, color] = coin(s), now = m?.detail?.[s]?.price ?? entry[s], gain = (entry[s] - now) * q, move = (q > 0 ? entry[s] - now : now - entry[s]) / entry[s] * 100;
+    return `<li class="leg"><div class="coin" style="--c:${color}" aria-hidden="true">${glyph}</div>
+      <div><strong>$${esc(s)}</strong><span>${usd(Math.abs(q) * entry[s])} · ${q < 0 ? "bought" : open.instrument === "USDC" ? "sold" : "short"}</span></div>${spark(s)}
+      <div class="r"><strong class="${tone(gain)}">${move > 0 ? "+" : ""}${pct(move)}</strong><span>${fine(gain)}</span></div>
+      <div class="track" title="Share of the hedge"><i style="--c:#3b8cf5;width:${hedgeValue ? Math.min(100, Math.abs(q) * now / hedgeValue * 100) : 0}%"></i></div></li>`;
+  }).join("") || `<li class="free">slot free · relay incoming</li>`.repeat(3);
+  $("hedge").innerHTML = `<div class="head"><h2>${set.mode === "LIVE" ? "Live" : "Paper"} trades · <span class="blue">${legs.length} open</span></h2><p><b>${fills}</b> fills · every ${Math.round(set.poll_s / 60)}m</p></div>
+    <div class="trades"><ul class="legs">${rows}</ul>
+      <ul class="tape" aria-label="Recent activity">${tape.map((t) => `<li style="--c:${t.c}">${esc(t.t)}<b class="${t.k}">${esc(t.v)}</b></li>`).join("") || `<li style="--c:#5a6170">quiet</li>`}</ul></div>
+    ${open?.slot === "awaiting flat" ? `<p class="why">You were sent the unwind. Once you have closed the position yourself, confirm it here.</p><button class="solid" id="flatBtn">I closed it</button>` : ""}`;
+  $("flatBtn")?.addEventListener("click", () => flat(open.id));
+}
+
+function renderGuard({ set, m, today }) {
+  const max = set.daily_max_proposals, tripped = today >= max, rule = (on, t) => `<span class="${on ? "fired" : ""}">${t}</span>`;
+  // Status, not a control: the engine stops itself at the daily limit. Real trades are stopped from the banner or Real trades.
+  $("guard").innerHTML = `<div class="guard" title="Paper hedges proposed today. At the limit the desk proposes no more until tomorrow. It does not stop real trades: use Stop automatic trading for that.">
+    <span class="switch ${tripped ? "off" : ""}" aria-hidden="true"></span>
+    <div><h2>Daily paper limit</h2><strong class="${tripped ? "down" : "blue"}">${tripped ? "REACHED" : "OPEN"} · ${today} OF ${max}</strong></div>
+    <div class="rules">${rule(m?.dd > set.drawdown_trigger_pct, `DROP ${set.drawdown_trigger_pct}%`)}${rule(m?.vol > set.vol_trigger_pct, `VOL ${set.vol_trigger_pct}%`)}${rule(false, `MAX HEDGE ${set.max_hedge_pct}%`)}${rule(tripped, `${max} A DAY`)}</div></div>`;
+}
+
+function renderLinks({ m }) {
+  const c = S.connections, el = $("links");
+  if (local()) document.title = document.querySelector("h1").textContent = "gtrade, local model test";
+  el.hidden = !c || local(); // The Vercel preview cannot hold connections, and a test desk may not.
+  if (!c) return;
+  if (!m && !opened) { el.open = true; opened = true; } // First run: show the setup.
+  $("linksNote").textContent = `· ${c.sample ? "Showing sample coins, not yours, until you connect Coinbase" : `Coinbase ${c.coinbase ? "connected" : "not connected"}`} · ${c.grok_bot ? `Grok Bot: ${c.grok_bot}` : "simple rules decide"}`;
+  $("cbState").textContent = c.coinbase ? c.trading ? c.auto ? "· trading by itself" : "· trading, you approve" : "· connected, view only" : "";
+  $("cbSetup").hidden = c.coinbase; $("cbOff").hidden = !c.coinbase;
+  $("cbOff").title = c.skipped.length ? `Not tracked (under $1, or no price history): ${c.skipped.join(", ")}` : "";
+  const ready = c.paper_s >= 259200;
+  $("trSetup").hidden = !c.coinbase || c.trading;
+  $("trSteps").hidden = !ready;
+  $("trState").textContent = ready ? "· ready to turn on" : `· ${Math.floor((c.paper_s || 0) / 3600)} of 72 paper hours`;
+  renderReal(c);
+  if (c.grok === false) $("gbBox").hidden = true;
+  $("gbState").textContent = c.grok_bot ? `· ${c.grok_bot}` : "";
+  $("gbSteps").hidden = $("gbFind").hidden = !!c.grok_bot; $("gbOff").hidden = !c.grok_bot;
+  if (c.grok_bot) $("gbPick").hidden = $("gbUse").hidden = true;
+}
+
+function renderReal({ trading, auto, note, real }) {
+  // Real money is on even while the book below is paper, so say so above everything.
+  $("live").hidden = !trading;
+  $("liveText").textContent = auto ? "Real money on: gtrade trades on your Coinbase by itself" : "Real money on: you approve each trade";
+  $("liveStop").hidden = !auto;
+  $("mode").textContent = trading ? "Real trades on" : S.settings.mode === "LIVE" ? "Live" : "Paper";
+  $("real").hidden = !trading && !real?.orders.length;
+  if ($("real").hidden) return;
+  const held = Object.entries(real.open), copy = S.proposals.find((p) => p.slot), limit = real.pnl != null && real.pnl <= -real.max_loss;
+  $("realOpen").textContent = held.length ? `${usd(held.reduce((t, [, v]) => t + v, 0))} hedged` : "none open";
+  $("realNote").innerHTML = `<b>${real.trades_today}</b> of ${real.max_trades} today · <span class="${tone(real.pnl)}">${signed(real.pnl)}</span>`;
+  $("realText").textContent = !trading ? "Trading is off. Connect a trading key to buy back an open hedge, or do it on Coinbase."
+    : real.unresolved ? "An order is still being confirmed with Coinbase. No new trade can be sent until it is."
+    : auto && note.bad ? `Automatic trading hit a problem ${ago(S.now - note.ts)}: ${note.text}`
+    : auto && held.length ? "Automatic. Your real hedge is open and is bought back when the desk closes its own. This PC must be on for that."
+    : auto && limit ? `The $${real.max_loss} loss limit was reached, so no new trades.`
+    : auto ? "Automatic. The next hedge the desk opens is sent to Coinbase by itself." + (copy ? " The one open now was not copied or is already bought back; you can review it." : "")
+    : held.length ? copy ? "Your real hedge is open and the desk still holds its own. You can buy back at any time." : "The desk has closed its hedge. Review the buy back to close yours."
+    : limit ? `The $${real.max_loss} loss limit was reached, so no new trades.`
+    : copy ? `The desk opened a hedge ${ago(S.now - copy.ts)}. Review it to see the exact orders and cost.` : "Nothing to approve. When the desk opens a hedge, you can review it here.";
+  $("realBtn").hidden = !trading || (!held.length && (!copy || limit));
+  $("realBtn").textContent = held.length ? "Review buy back" : "Review trade";
+  $("autoBtn").hidden = !trading;
+  $("autoBtn").textContent = auto ? "Pause automatic trading" : "Trade automatically";
+  $("realLog").innerHTML = real.orders.map((o) => `<li><time>${when(o.ts)}</time>${o.side === "SELL" ? "Sell" : "Buy"} ${esc(o.symbol)}: ${o.value == null ? "nothing filled" : `${esc(o.filled)} for ${usd(+o.value)}, fee ${usd(+o.fees, 3)}`} · ${esc(o.status.toLowerCase())}</li>`).join("");
+}
+
+async function trade(action, body) {
+  const r = await fetch(`/api/trade/${action}`, { method: "POST", headers: { "X-Hedge-Desk": "1" }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+function realSay(text, bad) { $("realMsg").className = bad ? "why down" : "why"; $("realMsg").textContent = text; }
+
+let ticket = null, ticking = 0;
+$("realBtn").addEventListener("click", async () => {
+  $("realBtn").disabled = true;
+  realSay("Asking Coinbase for exact prices and fees...");
+  try {
+    ticket = await trade("review", {});
+    realSay("");
+    const sum = (k) => ticket.orders.reduce((t, o) => t + o[k], 0), sell = ticket.kind === "OPEN";
+    $("ticketTitle").textContent = `${sell ? "Sell" : "Buy back"} about ${usd(sum("value"))}, fees ${usd(sum("fee"))}`;
+    $("ticket").innerHTML = ticket.orders.map((o) => `<li><b>${o.side} ${esc(o.size)} ${esc(o.symbol)}</b> ${sell ? "for" : "with"} USDC<br><span class="soft">about ${usd(o.value)} at ${usd(o.price, o.price < 1 ? 6 : 2)} · fee ${usd(o.fee, 3)} · never ${sell ? "below" : "above"} $${esc(o.limit_price)}</span></li>`).join("");
+    const end = Date.now() + (ticket.expires - ticket.now) * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      $("ticketGo").disabled = !left;
+      $("ticketGo").textContent = left ? `Approve and send (${left}s)` : "Expired";
+    };
+    tick(); clearInterval(ticking); ticking = setInterval(tick, 1000);
+    $("ticketBox").showModal();
+    $("ticketNo").focus();
+  } catch (e) { realSay(e.message, true); }
+  $("realBtn").disabled = false;
+});
+$("liveStop").addEventListener("click", () => $("autoBtn").click());
+$("autoBtn").addEventListener("click", async () => {
+  const on = !S.connections.auto;
+  if (on && !confirm("The desk will send real trades to Coinbase without asking you: up to $10 open, 4 a day, no new trades after a $2 loss.\n\nKeep this PC on, awake and online: if it is off while a real hedge is open, nothing buys it back. Turn it on?")) return;
+  if (await link("auto", { on }, "Saving...", on ? "Automatic trading is on." : "Paused. Nothing is sent until you approve it.")) realSay(on ? "" : "Paused. Nothing is sent until you approve it.");
+  else realSay($("linksMsg").textContent, true);
+  load();
+});
+$("ticketNo").addEventListener("click", () => $("ticketBox").close());
+$("ticketBox").addEventListener("close", () => clearInterval(ticking));
+$("ticketGo").addEventListener("click", async () => {
+  const { id } = ticket;
+  $("ticketBox").close();
+  $("realBtn").disabled = true;
+  realSay("Sending to Coinbase...");
+  try { await trade("approve", { id }); realSay("Sent. The result is listed below."); }
+  catch (e) { realSay(e instanceof TypeError ? "Lost contact with the desk. The trade may have been sent; check the list below and Coinbase." : e.message, true); }
+  $("realBtn").disabled = false;
+  load();
+});
+
+async function link(action, body, busy, done) {
+  const msg = $("linksMsg"), controls = $("links").querySelectorAll("button, input, select");
+  msg.className = "soft"; msg.textContent = busy;
+  controls.forEach((x) => { x.disabled = true; });
+  let data = null;
+  try {
+    const r = await fetch(`/api/connect/${action}`, { method: "POST", headers: { "X-Hedge-Desk": "1" }, body: JSON.stringify(body) });
+    data = await r.json();
+    msg.className = r.ok ? "up" : "down"; msg.textContent = r.ok ? done : data.error;
+    if (!r.ok) data = null;
+  } catch { msg.className = "down"; msg.textContent = "Can't reach the desk. Check that it is still running."; }
+  controls.forEach((x) => { x.disabled = false; });
+  if (data?.ok) { shownRelay = null; setTimeout(load, 1500); }
+  return data;
+}
+
+$("cbFile").addEventListener("change", async (e) => {
+  const [file] = e.target.files;
+  if (!file) return;
+  const key = await file.text();
+  e.target.value = "";
+  link("coinbase", { key }, "Checking the key with Coinbase...", "Coinbase connected, view only. A new paper book starts with your real holdings. You can delete the key file now.");
+});
+$("trFile").addEventListener("change", async (e) => {
+  const [file] = e.target.files;
+  if (!file) return;
+  const key = await file.text();
+  e.target.value = "";
+  if (await link("trading", { key, confirm: $("trType").value }, "Checking the key with Coinbase...", "Trading is on. You approve each trade; Trade automatically is below if you want it. You can delete the key file now.")) $("trType").value = "";
+});
+$("cbOff").addEventListener("click", () => (!Object.keys(S.connections.real?.open ?? {}).length || confirm("You still have a real hedge open. If you disconnect, you must buy back on Coinbase yourself. Disconnect?")) && link("coinbase/off", {}, "Disconnecting...", "Coinbase disconnected and the saved key was removed. You can also delete the key on Coinbase."));
+$("gbFind").addEventListener("click", async () => {
+  const data = await link("grok/bots", {}, "Looking for your bots. This can open the Grok Bot app.", "Pick the bot that should make the calls.");
+  if (!data) return;
+  $("gbPick").innerHTML = data.bots.map((b) => `<option>${esc(b)}</option>`).join("");
+  $("gbPick").hidden = $("gbUse").hidden = false;
+});
+$("gbUse").addEventListener("click", () => link("grok", { bot: $("gbPick").value }, "Connecting...", "Grok Bot connected. Its first call can take a few minutes."));
+$("gbOff").addEventListener("click", () => link("grok/off", {}, "Switching...", "The simple rules decide now, in their own paper book."));
+
+async function post(url) {
+  let problem = "Can't reach the desk. Check your connection and try again.";
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "X-Hedge-Desk": "1" } });
+    if (r.ok) return true;
+    problem = (await r.json().catch(() => ({}))).error || `Request failed (${r.status})`;
+  } catch { /* keep the connection message */ }
+  warn(problem);
+  $("pollBtn").disabled = false;
+  return false;
+}
+
+$("pollBtn").addEventListener("click", async () => {
+  $("pollBtn").disabled = true;
+  $("clock").textContent = "polling";
+  if (await post("/api/poll")) setTimeout(load, 2500);
+});
+
+$("motion").addEventListener("click", () => {
+  paused = !paused;
+  $("motion").textContent = paused ? "play" : "pause";
+  $("motion").setAttribute("aria-label", `${paused ? "Play" : "Pause"} the relay animation`);
+  $("relay").classList.remove("playing");
+  play();
+});
+
+async function flat(id) {
+  if (prompt("Only confirm after you have closed the position yourself. Type FLAT to confirm.") !== "FLAT") return;
+  if (await post(`/api/flat/${id}`)) load();
+}
+
+addEventListener("resize", () => { if (S) { render(); play(); } });
+document.addEventListener("visibilitychange", () => document.hidden || load());
+load();
+setInterval(() => document.hidden || load(), 30000);
+</script>
+</body>
+</html>

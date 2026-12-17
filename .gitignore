@@ -1,0 +1,25 @@
+.env
+.env.*
+*.db
+*.db-*
+portfolio.csv
+__pycache__/
+*.py[cod]
+.venv/
+.vercel
+connections.*
+desk.lock
+coach.*
+!hedge_desk/coach.py
+/installer/cache/
+/installer/dist/
+# Private notes. Tracked in the private repo only; .gitattributes keeps them out of the public copy.
+/AGENTS.md
+/CLAUDE.md
+/HQ.md
+/docs/NAMES.md
+/docs/TERMS.md
+/docs/GROK_ENGINE.md
+/hedge_desk/grokbot.mjs
+/tests/bridge_check.py
+/start-grok.cmd

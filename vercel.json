@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": false },
+  "outputDirectory": "hedge_desk/static",
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
+  "functions": {
+    "api/index.py": { "includeFiles": "{hedge_desk/**,deploy/**,settings.grok.txt}" }
+  }
+}

@@ -1,0 +1,12 @@
+# Restart the process after edits. Percentages are points, HEDGE_RATIO is a fraction.
+MODE PAPER
+POLL_S 300
+DRAWDOWN_TRIGGER_PCT 10
+VOL_TRIGGER_PCT 80
+HEDGE_RATIO 0.5
+# Small books: perp minimums (0.001 BTC, about $47) exceed the book, so hedge by moving into USDC.
+HEDGE_INSTRUMENT USDC
+MAX_HEDGE_PCT 40
+MAX_FUNDING_APR 20
+UNWIND_PCT 4
+DAILY_MAX_PROPOSALS 4

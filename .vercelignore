@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+*.db
+!deploy/seed.db
+*.db-*
+/portfolio.csv
+__pycache__
+tests
+connections.*

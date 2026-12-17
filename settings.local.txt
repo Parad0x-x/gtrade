@@ -1,0 +1,15 @@
+# A free model on this PC makes the hedge call, through Ollama. A PAPER test desk: it cannot connect accounts or trade.
+# Run: start-local.cmd. Same limits as settings.grok.txt, so the results can be compared.
+ENGINE grok
+GROK_BOT ollama:gemma3:12b
+GROK_EVERY_S 900
+MODE PAPER
+POLL_S 120
+DRAWDOWN_TRIGGER_PCT 10
+VOL_TRIGGER_PCT 80
+HEDGE_RATIO 0.5
+HEDGE_INSTRUMENT USDC
+MAX_HEDGE_PCT 40
+MAX_FUNDING_APR 20
+UNWIND_PCT 4
+DAILY_MAX_PROPOSALS 4

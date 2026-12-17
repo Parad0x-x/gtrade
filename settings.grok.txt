@@ -1,0 +1,18 @@
+# Grok Bot makes the hedge call; the limits below still bind it. PAPER only. Restart after edits.
+# Run: python -m hedge_desk app --settings settings.grok.txt --db grok.db
+ENGINE grok
+# Grok may put the hedge money into USDC or up to 3 coins from a scan of every Coinbase USD market.
+# Name of the bot in the Grok Bot app, no spaces. Give it no wallet or exchange access.
+GROK_BOT Hedge
+# How often Grok is asked, in seconds (the market itself is scanned every POLL_S). It is also asked at once when the drawdown or volatility trigger flips.
+GROK_EVERY_S 900
+MODE PAPER
+POLL_S 120
+DRAWDOWN_TRIGGER_PCT 10
+VOL_TRIGGER_PCT 80
+HEDGE_RATIO 0.5
+HEDGE_INSTRUMENT USDC
+MAX_HEDGE_PCT 40
+MAX_FUNDING_APR 20
+UNWIND_PCT 4
+DAILY_MAX_PROPOSALS 4
