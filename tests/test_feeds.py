@@ -6,34 +6,34 @@ from unittest.mock import patch
 from hedge_desk.feeds import DAY, candles, funding, push, scan
 
 NOW = DAY * 100
+LIVE = {"price": "100", "time": "1970-04-11T00:00:00Z"}
 
 
 @patch("hedge_desk.feeds.request")
 class FeedTests(unittest.TestCase):
     def test_coinbase_fallback_aligns_dates(self, request):
         rows = [[NOW - i * DAY, 0, 0, 0, 100 - i] for i in range(32)]
-        request.side_effect = [OSError("451"), rows]
+        request.side_effect = [OSError("451"), rows, LIVE]
         self.assertEqual(candles("BTC", NOW), (list(range(69, 101)), "Coinbase"))
 
     def test_stale_or_nonfinite_prices_rejected(self, request):
         rows = [[NOW - i * DAY, 0, 0, 0, 1] for i in range(1, 33)]
         stale = {"price": "1", "time": "1970-04-10T23:50:00Z"}
-        request.side_effect = [[], rows, stale, [], [[NOW, 0, 0, 0, "NaN"], *rows]]
+        request.side_effect = [[], rows, stale, [], [[NOW - DAY, 0, 0, 0, "NaN"], *rows[1:]], LIVE]
         for _ in range(2):
             with self.assertRaises(ValueError):
                 candles("BTC", NOW)
 
-    def test_new_day_without_a_candle_uses_the_live_price_for_one_hour(self, request):
+    def test_todays_price_is_the_live_trade_not_the_candle(self, request):
         rows = [[NOW - i * DAY, 0, 0, 0, 100 - i] for i in range(1, 33)]
-        live = {"price": "105", "time": "1970-04-11T00:01:30.123456789Z"}
-        request.side_effect = [[], rows, live]
-        self.assertEqual(candles("BTC", NOW + 120)[0], [*range(69, 100), 105])
-        request.side_effect = [[], rows, live]
-        with self.assertRaises(ValueError):
-            candles("BTC", NOW + 3600)
+        live = {"price": "105", "time": "1970-04-11T05:00:30.123456789Z"}
+        request.side_effect = [[], [[NOW, 0, 0, 0, 50], *rows], live]  # A frozen candle for today is ignored.
+        self.assertEqual(candles("BTC", NOW + 5 * 3600)[0], [*range(69, 100), 105])
+        request.side_effect = [[], rows, live]  # No candle for today yet, at any hour.
+        self.assertEqual(candles("BTC", NOW + 5 * 3600)[0], [*range(69, 100), 105])
         request.side_effect = [[], rows[1:], live]  # Yesterday's close is missing too.
         with self.assertRaises(ValueError):
-            candles("BTC", NOW + 120)
+            candles("BTC", NOW + 5 * 3600)
 
     def test_short_funding_sign_and_fallback_interval(self, request):
         row = {"lastFundingRate": "0.0001", "time": NOW * 1000, "symbol": "BTCUSDT"}

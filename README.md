@@ -193,7 +193,7 @@ MIT, see `LICENSE`. No warranty. This is not financial advice, and real trades c
 
 ## Data sources (all free, public, rate limited, no keys)
 
-- Prices: Binance spot klines, fallback Coinbase Exchange candles
+- Prices: Binance spot klines, fallback Coinbase Exchange candles with today's price from the last Coinbase trade (refused if over 5 minutes old)
 - Funding: Binance futures premiumIndex, fallback OKX public funding-rate
 - Notifications: Telegram Bot API
 

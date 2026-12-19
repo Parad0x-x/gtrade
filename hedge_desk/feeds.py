@@ -37,9 +37,8 @@ def candles(symbol, now):
             else:
                 rows = request(f"https://api.exchange.coinbase.com/products/{symbol}-USD/candles?granularity=86400")
                 closes = {int(row[0]): row[4] for row in rows}
-                if today not in closes and today - DAY in closes and now - today < 3600:
-                    # The new day's candle comes minutes late; that gap would restart the 72 hour count every night.
-                    closes[today] = live_price(symbol, now)
+                # Coinbase can serve an old or missing candle for the running day, so today's price is always the last trade, checked for age.
+                closes[today] = live_price(symbol, now)
             prices = [float(closes[today - i * DAY]) for i in range(31, -1, -1)]
             if all(math.isfinite(p) and p > 0 for p in prices):
                 return prices, source
