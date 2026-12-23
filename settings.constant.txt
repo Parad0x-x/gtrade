@@ -1,0 +1,19 @@
+# Constant trading PAPER test. Run start-constant.cmd for the local Ollama model on port 8042.
+# Ethereum ecosystem coins to USDC and back. Count fees each way and allow all 720 scheduled checks per day.
+ENGINE grok
+GROK_BOT ollama:gemma3:12b
+GROK_EVERY_S 120
+GROK_PICKS 0
+ALLOWED_COINS ETH,LINK,UNI,AAVE
+MODE PAPER
+POLL_S 120
+INTRADAY 1
+PAPER_FEE_PCT 1.2
+DRAWDOWN_TRIGGER_PCT 10
+VOL_TRIGGER_PCT 80
+HEDGE_RATIO 0.5
+HEDGE_INSTRUMENT USDC
+MAX_HEDGE_PCT 40
+MAX_FUNDING_APR 20
+UNWIND_PCT 4
+DAILY_MAX_PROPOSALS 1000

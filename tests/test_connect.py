@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from hedge_desk import app, connect
+from hedge_desk.strategy import Settings
 from tests.test_desk import DEFAULT
 
 KEY = json.dumps({"name": "organizations/o/apiKeys/k", "privateKey": "-----BEGIN EC PRIVATE KEY-----\nSECRET\n-----END"})
@@ -116,6 +117,12 @@ class SignerTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_constant_desk_rejects_saved_connections_before_startup(self):
+        settings = Settings.load("settings.constant.txt")
+        with patch.object(Path, "exists", return_value=True), patch.object(app, "only_one", side_effect=AssertionError), \
+                self.assertRaisesRegex(ValueError, "paper test"):
+            app.serve("unused", settings, "unused", "127.0.0.1", 0)
+
     def test_only_one_desk_per_folder(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -149,7 +156,7 @@ class RouteTests(unittest.TestCase):
             return answer.status, json.loads(data) if answer.status in (200, 400) else None
 
         self.assertEqual(call("POST", "/api/connect/grok", {"bot": "Hedge"}, headers={})[0], 403)
-        for name, status in (("pc.example.ts.net", 200), ("evil.example.ts.net", 403)):
+        for name, status in (("pc.example.ts.net", 200), ("pc", 200), ("pc.evil.com", 403), ("evil.example.ts.net", 403)):
             self.assertEqual(call("GET", "/api/state", headers={"Host": name})[0], status)
         self.assertEqual(call("POST", "/api/connect/grok", {"bot": "Other"})[0], 400)
         self.assertEqual(call("POST", "/api/connect/nope", {})[0], 404)

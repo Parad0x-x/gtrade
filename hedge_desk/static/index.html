@@ -81,6 +81,9 @@
   .rings dt { font: 600 9.5px/1.2 var(--mono); letter-spacing: .04em; color: var(--soft); }
   .rings dd { font-weight: 800; font-size: 14.5px; line-height: 1.1; margin-bottom: 3px; }
   .chips { display: flex; gap: 6px; margin-top: 8px; }
+  #paper .chips { flex-wrap: wrap; }
+  #paper .chips + .head { margin-top: 12px; }
+  #paper strong { font: 700 17px var(--mono); }
   .chip { background: var(--well); border-radius: 99px; padding: 5px 9px; font: 600 11.5px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
   .chip.b { background: var(--blue-tint); color: #9cc5ff; }
   .chip.b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--blue-fill); margin-right: 5px; }
@@ -312,6 +315,7 @@
       <div id="chart"></div>
       <div class="squares" id="squares" role="img"></div>
     </section>
+    <section id="paper" hidden></section>
     <section id="hedge"></section>
     <section id="real" hidden>
       <div class="head"><h2>Real trades · <span class="blue" id="realOpen"></span></h2><p id="realNote"></p></div>
@@ -423,8 +427,8 @@ function render() {
   const hedgeValue = open ? Object.entries(open.quantities).reduce((t, [s, q]) => t + Math.max(0, q) * (m?.detail?.[s]?.price ?? entry[s]), 0) : 0;
   const polls = [...new Set([...S.marks, ...S.stops, ...S.proposals].map((x) => x.ts))].sort((a, b) => a - b);
   const pts = S.marks.filter((x) => x.hedge_pnl != null), moves = pts.slice(1).map((p, i) => p.hedge_pnl - pts[i].hedge_pnl);
-  const today = S.proposals.filter((p) => p.ts >= Math.floor(S.now / 86400) * 86400).length;
-  const fills = S.proposals.reduce((n, p) => n + Object.keys(p.quantities).length, 0);
+  const today = S.paper?.today ?? S.proposals.filter((p) => p.ts >= Math.floor(S.now / 86400) * 86400).length;
+  const fills = S.paper?.total ?? S.proposals.reduce((n, p) => n + Object.keys(p.quantities).length, 0);
   const v = { set, m, open, entry, hedgeValue, polls, pts, moves, today, fills, fresh: polls.at(-1) !== shownTs };
 
   $("mode").textContent = set.mode === "LIVE" ? "Live" : "Paper";
@@ -437,7 +441,7 @@ function render() {
   AGENTS[2] = set.engine === "grok" ? { ...GROK_SEAT, ...(local() && { seat: "MODEL" }) } : TRIGGER_SEAT;
   renderLinks(v); renderCall(v); renderCoach(v); clearTimeout(soon);
   if (st.polling) soon = setTimeout(load, 4000); // Grok can take a few minutes to answer.
-  renderBalance(v); renderChart(v); renderFunnel(v); renderHedge(v); renderGuard(v);
+  renderBalance(v); renderPaper(v); renderChart(v); renderFunnel(v); renderHedge(v); renderGuard(v);
   // Same poll, same relay: leave the running animation alone.
   const at = polls.at(-1), relay = [at, S.stops.some((k) => k.ts === at), S.proposals.some((p) => p.ts === at)].join();
   if (relay !== shownRelay) renderRelay(v);
@@ -478,7 +482,9 @@ function renderBalance({ set, m, open, hedgeValue, moves, fills }) {
   if (!m) { $("balance").innerHTML = `<p class="empty">No balance yet. Press Poll now to read your coins and prices.</p>`; return; }
   // Compare only with marks of the same holdings, so a deposit never looks like profit.
   const key = JSON.stringify(m.holdings), first = S.marks.find((x) => JSON.stringify(x.holdings) === key);
-  const total = m.book + (m.hedge_pnl ?? 0), start = first.book + (first.hedge_pnl ?? 0), diff = total - start, gain = diff / start * 100;
+  // If the first poll opened a hedge, measure from the balance before those fees.
+  const start = first.ts === S.paper?.first_trade ? first.book : first.book + (first.hedge_pnl ?? 0);
+  const total = m.book + (m.hedge_pnl ?? 0), diff = total - start, gain = diff / start * 100;
   const wins = moves.filter((d) => d > 0).length, losses = moves.filter((d) => d < 0).length;
   const win = wins + losses ? wins / (wins + losses) * 100 : 0, share = m.book ? hedgeValue / m.book * 100 : 0;
   const ring = (r, part, color) => {
@@ -502,6 +508,19 @@ function renderBalance({ set, m, open, hedgeValue, moves, fills }) {
       <span class="chip" title="Polls where the hedge gained or lost"><span class="up">${wins} W</span> · <span class="down">${losses} L</span></span>
       <span class="chip ${m.hedge_pnl > 0 ? "g" : m.hedge_pnl < 0 ? "r" : ""}">hedge ${signed(m.hedge_pnl)}</span><span class="chip">${fills} fills</span></div>`;
   roll($("total"), usd(total));
+}
+
+function renderPaper({ set, m, open }) {
+  const el = $("paper"), paper = S.paper, score = m?.hedge_pnl;
+  el.hidden = !(set.paper_fee_pct > 0 && paper);
+  if (el.hidden) return;
+  el.innerHTML = `<div class="head"><h2>Overall vs holding</h2><strong class="${tone(score)}">${score == null ? "n/a" : fine(score)}</strong></div>
+    <div class="chips"><span class="chip">Fees paid ${usd(paper.fees, 3)}</span>
+      <span class="chip">Paper trades · ${paper.today} today · ${paper.total} total</span></div>
+    <div class="head"><h2>APAC vs holding</h2><strong class="${tone(paper.apac_vs_holding)}">${fine(paper.apac_vs_holding)}</strong></div>
+    <div class="chips"><span class="chip">00:00 to 09:00 UTC</span><span class="chip">${paper.apac_trades} APAC trades</span></div>
+    <p class="why">After ${set.paper_fee_pct}% each way${open ? ", including the estimated fee to close" : ""}. Positive means the hedge beat holding.</p>`;
+  document.querySelector("footer").textContent = "Paper results include trading fees and ignore slippage.";
 }
 
 function renderChart({ pts, moves }) {
@@ -556,7 +575,7 @@ function renderRelay({ set, m, open, hedgeValue, polls, today }) {
     [m ? hot.toFixed(1) + "×" : "n/a", "trigger level", hot > 1 ? `${cause} ✓` : m ? "calm" : "waiting", recent.map(heat), hot, hot > 1 ? ["TRIGGERED", `${cause} ✓`] : ["CLEAR", "recovered ✓"]],
     [usd(hedgeValue), "in hedge", open ? `${pct(share, 0)} of book` : "standing by", recent.map((x) => x.hedge_pnl ?? 0), share / 100, skipped ? null : ["SIZED", `${usd(hedgeValue)} ✓`]],
     [`${today}/${set.daily_max_proposals}`, "used today", open ? "holding hedge" : "slot free", at(S.stops, "RISK"), today / set.daily_max_proposals, ["APPROVED", "limits ok ✓"]],
-    [S.proposals.length, "proposals", lastProp ? `${lastProp.action === "OPEN" ? "opened" : "closed"} a hedge` : "none sent", at(S.proposals), S.proposals.length ? 1 : 0, ["SENT", "you decide"]],
+    [S.paper?.total ?? S.proposals.length, "proposals", lastProp ? `${lastProp.action === "OPEN" ? "opened" : "closed"} a hedge` : "none sent", at(S.proposals), S.proposals.length ? 1 : 0, ["SENT", "you decide"]],
   ];
   const call = S.calls.find((c) => c.action);
   if (set.engine === "grok") data[2] = [call?.action ?? "n/a", "last call", call ? ago(S.now - call.ts) : "not asked yet", recent.map(heat), call ? 1 : 0, [call?.action, named("Grok decided ✓")]];
@@ -672,13 +691,15 @@ function renderFunnel({ set, polls: all, open }) {
 
 function renderHedge({ set, m, open, entry, hedgeValue, pts, fills }) {
   const held = open ? pts.filter((p) => p.ts >= open.ts && p.detail) : [], legs = Object.entries(open?.quantities ?? {});
+  const fee = S.paper ? set.paper_fee_pct / 100 : 0;
+  const soldAndBought = legs.reduce((sum, [s, q]) => sum + Math.abs(q) * entry[s], 0);
   // Tape: paper fills, stops, and what each leg gained or lost at every recent poll.
   const tape = S.proposals.flatMap((p) => {
     const prices = JSON.parse(p.prices), opening = p.action === "OPEN";
     return Object.entries(p.quantities).map(([s, q]) => ({ ts: p.ts, c: opening ? "#3b8cf5" : "#5ccb72", t: `${opening === q > 0 ? "SELL" : "BUY"} ${esc(s)}`, v: usd(Math.abs(q) * prices[s]), k: "blue" }));
   }).concat(S.stops.filter((k) => !QUIET.has(k.reason)).map((k) => ({ ts: k.ts, c: "#ee4266", t: "STOP", v: k.seat.toLowerCase(), k: "down" })))
     .concat(held.slice(-5).flatMap((p, i, a) => !i ? [] : legs.map(([s, q]) => {
-      const d = q * ((a[i - 1].detail[s]?.price ?? entry[s]) - (p.detail[s]?.price ?? entry[s]));
+      const d = (q + Math.abs(q) * fee) * ((a[i - 1].detail[s]?.price ?? entry[s]) - (p.detail[s]?.price ?? entry[s]));
       return { ts: p.ts, c: d < 0 ? "#ee4266" : "#5ccb72", t: `MARK ${s}`, v: fine(d), k: tone(d) };
     })))
     .sort((a, b) => b.ts - a.ts).slice(0, 10);
@@ -689,7 +710,10 @@ function renderHedge({ set, m, open, entry, hedgeValue, pts, fills }) {
     return `<svg viewBox="0 0 30 16" preserveAspectRatio="none" aria-hidden="true"><polyline points="${g.map((v, i) => `${(i / (g.length - 1) * 30).toFixed(1)},${(15 - (v - lo) / (hi - lo || 1) * 14).toFixed(1)}`).join(" ")}" fill="none" stroke="${up ? "#5ccb72" : "#ee4266"}" stroke-width="1.800" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
   };
   const rows = legs.map(([s, q]) => {
-    const [glyph, color] = coin(s), now = m?.detail?.[s]?.price ?? entry[s], gain = (entry[s] - now) * q, move = (q > 0 ? entry[s] - now : now - entry[s]) / entry[s] * 100;
+    const [glyph, color] = coin(s), now = m?.detail?.[s]?.price ?? entry[s];
+    const cost = fee ? Math.abs(q) * (entry[s] * (open.paper_fee ?? 0) / soldAndBought + now * fee) : 0;
+    const gain = (entry[s] - now) * q - cost;
+    const move = fee ? gain / (Math.abs(q) * entry[s]) * 100 : (q > 0 ? entry[s] - now : now - entry[s]) / entry[s] * 100;
     return `<li class="leg"><div class="coin" style="--c:${color}" aria-hidden="true">${glyph}</div>
       <div><strong>$${esc(s)}</strong><span>${usd(Math.abs(q) * entry[s])} · ${q < 0 ? "bought" : open.instrument === "USDC" ? "sold" : "short"}</span></div>${spark(s)}
       <div class="r"><strong class="${tone(gain)}">${move > 0 ? "+" : ""}${pct(move)}</strong><span>${fine(gain)}</span></div>
@@ -713,7 +737,7 @@ function renderGuard({ set, m, today }) {
 
 function renderLinks({ m }) {
   const c = S.connections, el = $("links");
-  if (local()) document.title = document.querySelector("h1").textContent = "gtrade, local model test";
+  if (local()) document.title = document.querySelector("h1").textContent = S.settings.intraday ? "gtrade, constant trading test" : "gtrade, local model test";
   el.hidden = !c || local(); // The Vercel preview cannot hold connections, and a test desk may not.
   if (!c) return;
   if (!m && !opened) { el.open = true; opened = true; } // First run: show the setup.

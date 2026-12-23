@@ -16,6 +16,16 @@ class FeedTests(unittest.TestCase):
         request.side_effect = [OSError("451"), rows, LIVE]
         self.assertEqual(candles("BTC", NOW), (list(range(69, 101)), "Coinbase"))
 
+    def test_constant_tokens_use_coinbase_usd_candles_and_ticker(self, request):
+        for symbol in ("LINK", "UNI", "AAVE"):
+            with self.subTest(symbol):
+                rows = [[NOW - i * DAY, 0, 0, 0, 100 - i] for i in range(1, 32)]
+                request.side_effect = [OSError("451"), rows, LIVE]
+                self.assertEqual(candles(symbol, NOW), (list(range(69, 101)), "Coinbase"))
+                base = f"https://api.exchange.coinbase.com/products/{symbol}-USD"
+                self.assertEqual([c.args[0] for c in request.call_args_list[-2:]],
+                                 [base + "/candles?granularity=86400", base + "/ticker"])
+
     def test_stale_or_nonfinite_prices_rejected(self, request):
         rows = [[NOW - i * DAY, 0, 0, 0, 1] for i in range(1, 33)]
         stale = {"price": "1", "time": "1970-04-10T23:50:00Z"}

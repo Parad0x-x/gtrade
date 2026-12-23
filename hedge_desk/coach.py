@@ -129,14 +129,14 @@ def exam(history, settings, size):
     return out
 
 
-def download(now):
+def download(now, coins=None):
     """Every completed daily close Coinbase has for each coin, up to 10 years."""
     today, history = now // DAY * DAY, {}
 
     def iso(ts):
         return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    for coin in COINS:
+    for coin in coins or COINS:
         closes, end = {}, today - DAY
         while end > today - 3650 * DAY:
             try:
@@ -170,7 +170,7 @@ def own_days(db):
 def train(db_path, settings, now=None):
     now = int(time.time()) if now is None else now
     size = settings.max_hedge_pct / 100
-    history = download(now)
+    history = download(now, settings.allowed)
     with closing(connect(db_path)) as db:
         own = [(a["situation"], b["book"] / a["book"] - 1, b["situation"]) for a, b in own_days(db)]
     model = learn([m for rows in history.values() for m in steps(rows)] + own * LIVE_WEIGHT, size)
@@ -178,6 +178,8 @@ def train(db_path, settings, now=None):
     model |= {"ts": now, "size": size, "days": sum(map(len, history.values())), "coins": len(history), "own_days": len(own),
               "since": datetime.fromtimestamp(min(rows[0][0] for rows in history.values()), UTC).year, "tests": tests,
               "passed": passed(tests)}
+    if settings.allowed:
+        model["allowed_coins"] = settings.allowed_coins
     temporary = MODEL.with_suffix(".tmp")
     temporary.write_text(json.dumps(model), encoding="utf-8")
     os.replace(temporary, MODEL)
@@ -190,16 +192,19 @@ def passed(tests):
     return total["coach"] > max(0, total["rules"], total["always"]) and sum(t["coach"] > 0 for t in tests) > len(tests) / 2
 
 
-def load():
+def load(settings=None):
     try:
-        return json.loads(MODEL.read_text(encoding="utf-8"))
+        model = json.loads(MODEL.read_text(encoding="utf-8"))
+        if settings and model and model.get("allowed_coins", "") != settings.allowed_coins:
+            return None
+        return model
     except (OSError, ValueError):
         return None
 
 
 def advise(db, settings, metrics, holdings, hedged, hedge_pnl, now):
     """What the coach would do now with its record, or None without a current model. Also writes down today's reading to learn from."""
-    situation, model = bucket(metrics.dd, metrics.vol, metrics.trend), load()
+    situation, model = bucket(metrics.dd, metrics.vol, metrics.trend), load(settings)
     usable = model and now - model["ts"] <= MAX_AGE and model["size"] == settings.max_hedge_pct / 100
     want = choose(model, situation, int(hedged)) if usable else None
     with db:

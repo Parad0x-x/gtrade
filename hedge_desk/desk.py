@@ -3,23 +3,32 @@ import json
 import math
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import coach, feeds, grok
 from .book import kill, paper_ready
 from .feeds import DAY
-from .strategy import hedge_size, measure, portfolio, trigger
+from .strategy import ESTIMATED_FEE_PCT, hedge_size, measure, portfolio, trigger
 
 
-def watch(path, instrument, legs, now):
-    # A path to portfolio.csv, or a function that reads a connected account.
-    holdings = path() if callable(path) else portfolio(path)
+PRICE_WORKERS = 3
+
+
+def watch(holdings, instrument, legs, now, parallel):
     symbols = set(holdings) | {"BTC"} | set(legs)
     if instrument == "ETH-PERP":
         symbols.add("ETH")
     series, sources = {}, {}
-    for symbol in sorted(symbols):
-        series[symbol], sources[symbol] = feeds.candles(symbol, now)
-    return holdings, series, sources
+    if parallel:
+        # Keep the four coins plus BTC within the two-minute desk's polling budget.
+        with ThreadPoolExecutor(max_workers=PRICE_WORKERS) as pool:
+            pending = {s: pool.submit(feeds.candles, s, now) for s in sorted(symbols)}
+            for symbol, future in pending.items():
+                series[symbol], sources[symbol] = future.result()
+    else:
+        for symbol in sorted(symbols):
+            series[symbol], sources[symbol] = feeds.candles(symbol, now)
+    return series, sources
 
 
 def opening_legs(holdings, prices, metrics, settings, target):
@@ -51,12 +60,19 @@ def order_text(mode, action, market, legs, prices, reason, dd, vol):
             f"{reason}, DD {dd:.2f}%, vol {vol:.2f}%. No order sent.")
 
 
+def paper_fee(legs, prices, pct):
+    return sum(abs(q) * prices[s] for s, q in legs.items()) * pct / 100
+
+
 def record_mark(db, now, settings, book_key, metrics, slot, legs, series):
     prices = {s: data[-1] for s, data in series.items()}
     floating = total = None
     if settings.mode == "PAPER":
         entry = json.loads(slot["prices"]) if slot else {}
         floating = sum(q * (entry[s] - prices[s]) for s, q in legs.items())
+        if slot and (settings.paper_fee_pct or "paper_fee" in slot.keys()):
+            paid = slot["paper_fee"] if "paper_fee" in slot.keys() else 0
+            floating -= paid + paper_fee(legs, prices, settings.paper_fee_pct)
         realized = db.execute("SELECT total(realized) FROM proposals WHERE mode='PAPER'").fetchone()[0]
         total = realized + floating
     detail = {s: {"price": prices[s], "change": prices[s] / series[s][-2] - 1,
@@ -141,7 +157,12 @@ def _mark(db, settings, path, now):
     legs = json.loads(slot["quantities"]) if slot else {}
     instrument = slot["instrument"] if slot else settings.hedge_instrument
     try:
-        holdings, series, sources = watch(path, instrument, legs, now)
+        holdings = path() if callable(path) else portfolio(path)
+        if settings.allowed:
+            for symbol in sorted(set(holdings) | set(legs)):
+                if symbol not in settings.allowed:
+                    return stop("WATCHER", f"{symbol} is outside ALLOWED_COINS")
+        series, sources = watch(holdings, instrument, legs, now, parallel=bool(settings.allowed))
         prices = {s: data[-1] for s, data in series.items()}
     except (OSError, ValueError, csv.Error, IndexError) as exc:
         return stop("WATCHER", "no data", str(exc))
@@ -177,6 +198,19 @@ def _propose(db, settings, now, slot, legs, holdings, prices, changes, metrics, 
     reason = f"{'Local model' if settings.grok_bot.startswith(grok.LOCAL) else 'Grok'}: {call.reason}" if call else trigger(metrics, settings)
     target = min(call.hedge_pct, settings.max_hedge_pct) / 100 * metrics.book if call else hedge_size(metrics, settings)
     if slot and call:
+        if mode == "PAPER" and settings.min_hold_h > 0 and now - slot["ts"] < settings.min_hold_h * 3600:
+            # Compare the same sold basket at both prices, excluding coins bought in a rotation.
+            entry = json.loads(slot["prices"])
+            sold = sum(q * entry[s] for s, q in legs.items() if q > 0)
+            buyback = sum(q * prices[s] for s, q in legs.items() if q > 0)
+            if not 0 < sold < math.inf or not 0 < buyback < math.inf:
+                return stop("RISK", "no data", "invalid hedge value")
+            # Remove floating point noise at the strict profit and inclusive stop boundaries.
+            move = round(100 * (buyback / sold - 1), 12)
+            profitable = move < -2 * (settings.paper_fee_pct or ESTIMATED_FEE_PCT)
+            stopped = 0 < settings.hold_stop_pct <= move
+            if not profitable and not stopped:
+                return stop("RISK", "minimum hold", f"held {(now - slot['ts']) / 3600:.2f}h, price move {move:+.2f}%")
         action, market = "UNWIND", slot["market"]
     elif slot:
         if slot["slot"] == "awaiting flat":
@@ -218,11 +252,22 @@ def _propose(db, settings, now, slot, legs, holdings, prices, changes, metrics, 
     if slot:
         state = "awaiting flat" if mode == "LIVE" else None
         db.execute("UPDATE proposals SET slot=? WHERE id=?", (state, slot["id"]))
-    db.execute("""
+    proposal = db.execute("""
         INSERT INTO proposals(ts, mode, action, reason, instrument, market, quantities,
                               prices, message, realized, slot, parent)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     """, (now, mode, action, reason, instrument, market, json.dumps(legs),
           json.dumps({s: prices[s] for s in legs}), message, floating if slot else None,
           None if slot else "open", slot["id"] if slot else None))
+    if mode == "PAPER" and settings.paper_fee_pct:
+        # Keep the actual charge even if the rate changes. Leave other books untouched.
+        if not db.execute("SELECT 1 FROM pragma_table_info('proposals') WHERE name='paper_fee'").fetchone():
+            db.execute("ALTER TABLE proposals ADD COLUMN paper_fee REAL DEFAULT 0")
+        fee = paper_fee(legs, prices, settings.paper_fee_pct)
+        db.execute("UPDATE proposals SET paper_fee=? WHERE id=?", (fee, proposal.lastrowid))
+        if not slot:
+            # The mark precedes the decision. Reserve buying back at the same price immediately.
+            db.execute("""UPDATE snapshots SET hedge_pnl=hedge_pnl-?
+                          WHERE rowid=(SELECT max(rowid) FROM snapshots WHERE mode='PAPER' AND ts=?)""",
+                       (2 * fee, now))
     return message

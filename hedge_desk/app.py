@@ -10,6 +10,7 @@ import traceback
 from contextlib import closing
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 
 from . import coach, feeds, grok
@@ -19,6 +20,7 @@ from .desk import poll
 from .feeds import DAY
 from .trade import Trader
 
+APAC_END = 9 * 3600  # Seconds after midnight UTC, exclusive.
 PAGE = Path(__file__).with_name("static") / "index.html"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 PROXIED = ("X-Forwarded-For", "Forwarded", "Tailscale-User-Login")
@@ -26,6 +28,19 @@ PROXIED = ("X-Forwarded-For", "Forwarded", "Tailscale-User-Login")
 
 def rows(db, sql, *args):
     return [dict(r) for r in db.execute(sql, args)]
+
+
+def apac_score(db):
+    # Use the full book, including the mark just before midnight. Never bridge missing data.
+    marks = db.execute("""SELECT ts, holdings, hedge_pnl, poll_s FROM snapshots
+                          WHERE mode='PAPER' ORDER BY ts, rowid""")
+    score = 0.0
+    for a, b in pairwise(marks):
+        if (b["ts"] % DAY < APAC_END and b["poll_s"] and b["ts"] - a["ts"] <= 2 * b["poll_s"] + 60
+                and b["holdings"] and a["holdings"] == b["holdings"]
+                and a["hedge_pnl"] is not None and b["hedge_pnl"] is not None):
+            score += b["hedge_pnl"] - a["hedge_pnl"]
+    return score
 
 
 def state(db, settings, status):
@@ -40,9 +55,10 @@ def state(db, settings, status):
     proposals = rows(db, "SELECT * FROM proposals WHERE mode=? ORDER BY id DESC LIMIT 50", settings.mode)
     for p in proposals:
         p["quantities"] = json.loads(p["quantities"])
-    return {
+    result = {
         "now": now,
-        "settings": vars(settings),
+        "settings": {k: v for k, v in vars(settings).items() if v or k not in (
+            "paper_fee_pct", "intraday", "allowed_coins", "min_hold_h", "hold_stop_pct", "own_record")},
         "status": status,
         "marks": marks,
         "proposals": proposals,
@@ -51,9 +67,19 @@ def state(db, settings, status):
         "misses": db.execute("SELECT count(*) FROM calls WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM calls WHERE error IS NULL)").fetchone()[0],
         "answered": db.execute("SELECT max(ts) FROM calls WHERE error IS NULL").fetchone()[0],
         "scan": json.loads((db.execute("SELECT result FROM scans").fetchone() or ["null"])[0]),
-        "coach": coach.summary(db, coach.load()),
+        "coach": coach.summary(db, coach.load(settings)),
         "realized": db.execute("SELECT total(realized) FROM proposals WHERE mode=?", (settings.mode,)).fetchone()[0],
     }
+    if settings.mode == "PAPER" and settings.paper_fee_pct:
+        # The activity list only includes the latest 50 proposals.
+        paper = rows(db, """SELECT count(*) AS total, min(ts) AS first_trade, count(CASE WHEN ts>=? THEN 1 END) AS today,
+                                   count(CASE WHEN ts % ? < ? THEN 1 END) AS apac_trades
+                            FROM proposals WHERE mode='PAPER'""", now // DAY * DAY, DAY, APAC_END)[0]
+        paper["apac_vs_holding"] = apac_score(db)
+        paper["fees"] = db.execute("SELECT total(paper_fee) FROM proposals WHERE mode='PAPER'").fetchone()[0] \
+            if proposals and "paper_fee" in proposals[0] else 0
+        result["paper"] = paper
+    return result
 
 
 def awake(on):
@@ -80,11 +106,14 @@ def only_one(folder):
 
 
 def serve(db_path, settings, portfolio, host, port):
+    connections = Path(db_path).with_name("connections.json")
+    if settings.intraday and settings.grok_bot.startswith(grok.LOCAL) and connections.exists():
+        raise ValueError("Use a separate folder without saved connections for this paper test desk")
     running = only_one(Path(db_path).parent)  # noqa: F841
     lock = threading.Lock()
     status = {"polling": False, "last_poll": None, "error": None}
     wake = threading.Event()
-    links = Connections(Path(db_path).with_name("connections.json"))
+    links = Connections(connections)
     trader = Trader(Path(db_path).with_name("trades.db"))
     base, base_db = settings, Path(db_path)
     note = {"ts": None, "text": None, "bad": False}  # What automatic mode last did.
@@ -257,7 +286,7 @@ def serve(db_path, settings, portfolio, host, port):
         """Retrain the coach once a day. If it fails, the last model keeps working until it is a week old."""
         while True:
             settings, db_path, _ = current()
-            model = coach.load()
+            model = coach.load(settings)
             if settings.engine == "grok" and (not model or time.time() - model["ts"] >= DAY or model["size"] != settings.max_hedge_pct / 100):
                 try:
                     coach.train(db_path, settings)
@@ -265,8 +294,10 @@ def serve(db_path, settings, portfolio, host, port):
                     print(f"Coach not updated: {exc}")
             time.sleep(1800)
 
-    # One extra exact name, for a private proxy on this PC such as Tailscale Serve.
-    allowed = LOCAL_HOSTS | {host, links.saved.get("remote_host")}
+    # One extra exact name, for a private proxy on this PC such as Tailscale Serve, plus its short
+    # MagicDNS form (pc for pc.tailnet.ts.net), which only resolves inside the tailnet.
+    remote = links.saved.get("remote_host") or ""
+    allowed = LOCAL_HOSTS | {host, remote, remote.split(".")[0]} - {""}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):

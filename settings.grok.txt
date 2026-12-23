@@ -6,6 +6,9 @@ ENGINE grok
 GROK_BOT Hedge
 # How often Grok is asked, in seconds (the market itself is scanned every POLL_S). It is also asked at once when the drawdown or volatility trigger flips.
 GROK_EVERY_S 900
+MIN_HOLD_H 24
+HOLD_STOP_PCT 2.4
+OWN_RECORD 1
 MODE PAPER
 POLL_S 120
 DRAWDOWN_TRIGGER_PCT 10

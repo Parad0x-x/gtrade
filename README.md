@@ -23,6 +23,11 @@ PAPER mode books simulated hedges in SQLite so the report shows hedged vs unhedg
 LIVE mode needs 72 hours of continuous PAPER coverage in the db and you typing `LIVE ON` at the prompt. LIVE mode in the terminal sends
 proposals only; real orders come only through the page, see Real trades on Coinbase.
 
+In `settings.grok.txt`, `MIN_HOLD_H 24` blocks a model's early PAPER close unless the sold coins fall more than 2.4%
+or rise at least 2.4% (`HOLD_STOP_PCT`). Neither move forces a close. The profit threshold uses twice `PAPER_FEE_PCT`,
+with 1.2% per side when it is zero. `OWN_RECORD 1` shows Grok its lifetime results and last 10 closed hedges with
+estimated fees listed separately. All three settings default to zero, and the PAPER book still records gross results here.
+
 ## Install on Windows without Python or Node.js
 
 `installer/dist/gtrade-Setup.exe` installs the app for one Windows login, with no administrator rights. It opens in the browser, keeps
@@ -68,7 +73,7 @@ no login, so use that only on a network you trust.
 To open it from your own other devices, use Tailscale Serve. The desk stays on localhost, and only devices signed in to your
 Tailscale network can reach it. Anyone on that network can use the whole page, including Connections and trades. Add
 `"remote_host": "<pc>.<tailnet>.ts.net"` to `connections.json`, restart the desk, then run
-`tailscale serve --bg --http=80 8040` and open `http://<pc>.<tailnet>.ts.net`. Tailscale encrypts the traffic. To turn it off: `tailscale serve reset`. Never use `tailscale funnel`, which is public.
+`tailscale serve --bg --http=80 8040` and open `http://<pc>.<tailnet>.ts.net` (or the short `http://<pc>`). Tailscale encrypts the traffic. To turn it off: `tailscale serve reset`. Never use `tailscale funnel`, which is public.
 
 ### Connect your own accounts
 
@@ -138,6 +143,27 @@ never falls back to the rules. Every call is kept in the `calls` table. LIVE is 
 - Each check loads the model for a few seconds, then frees the graphics memory.
 - Compare: `python -m hedge_desk report --db "%USERPROFILE%\hedge-desk-local\local.db"`, then the same with `rules.db`.
 
+### Constant trading test (PAPER only)
+
+With the same Ollama model running, use `start-constant.cmd` in the private checkout and open http://localhost:8042.
+The desk keeps its own book in `%USERPROFILE%\hedge-desk-constant` and cannot connect accounts or trade real money.
+The launcher creates a missing portfolio of a few dollars split across ETH, LINK, UNI and AAVE.
+It leaves an existing portfolio unchanged, including an earlier ETH-only one.
+
+- `ALLOWED_COINS ETH,LINK,UNI,AAVE` limits holdings, model picks and coach training to those four coins.
+  A foreign holding stops the poll and is named in the log. BTC is priced only for beta. Other desks omit this
+  setting and keep the usual coach training list.
+- Every two minutes the model can sell up to 40% into USDC, hold or buy back. `GROK_PICKS 0` prevents rotations
+  into other coins. The 1,000 daily proposal limit covers all 720 scheduled checks.
+- With `INTRADAY 1`, each check includes moves since the previous mark, over 15 minutes and over an hour when
+  available. The model sees its last 10 closed hedges and lifetime closed count, wins, losses and net result.
+  This history goes into the prompt. The coach still retrains daily.
+- The overall score measures dollars gained or lost against holding. It deducts 1.2% per sale and buy-back,
+  including the estimated cost to close an open hedge. Fees paid counts only completed transactions.
+- The APAC score adds changes in that score across all sessions from 00:00 up to 09:00 UTC (6 PM to 3 AM CST).
+  The later mark determines the session. Holdings must match, and gaps over five minutes are skipped.
+  Each opening or closing proposal in the session counts as one APAC trade.
+
 ### The coach (reinforcement learning)
 
 `coach.py` is a small Q-learning model in plain Python. It learns when holding a hedge paid off and sends Grok a suggestion with its
@@ -171,7 +197,7 @@ Python 3.13, standard library only, no install step.
 
 ```
 copy portfolio.example.csv portfolio.csv   # then put your real holdings in it
-python -m unittest                          # 62 tests, no network
+python -m unittest                          # no external network
 python -m hedge_desk once                   # one poll
 python -m hedge_desk run                    # poll every POLL_S seconds
 python -m hedge_desk report                 # last 24h: proposals, stops by reason, hedged vs unhedged PnL
@@ -203,4 +229,4 @@ Binance is geo-blocked in the US; the fallbacks cover that.
 
 - Beta and vol use 30 and 7 daily closes; a fresh portfolio has no peak history beyond those closes.
 - Coins without a Binance USDT or Coinbase USD market get stopped as "no data".
-- PAPER fills use the last price with no slippage or fees.
+- PAPER fills use the last price without slippage. Fees default to zero unless `PAPER_FEE_PCT` is set (0 to 5).

@@ -11,6 +11,7 @@ from hedge_desk import coach, grok
 from hedge_desk.__main__ import main
 from hedge_desk.book import connect
 from hedge_desk.feeds import DAY
+from hedge_desk.strategy import Settings
 from tests.test_grok import GROK
 
 NOW = 20000 * DAY
@@ -73,6 +74,20 @@ class CoachTests(unittest.TestCase):
         self.assertFalse(coach.passed([year(5, always=6)] * 3))
         self.assertFalse(coach.passed([year(5, rules=6)] * 3))
         self.assertFalse(coach.passed([year(50), year(-1), year(-1)]))
+
+    def test_constant_coach_uses_only_its_list_and_ignores_an_old_shared_model(self):
+        settings = Settings.load("settings.constant.txt")
+        coach.MODEL.write_text('{"ts": 1}')
+        self.assertIsNone(coach.load(settings))
+        page = [[t, 0, 0, 0, p] for t, p in prices(6 * 365 + 40).items()]
+        with patch("hedge_desk.coach.feeds.request", side_effect=[page, []] * 4) as request, \
+                patch("hedge_desk.coach.time.sleep"):
+            model = coach.train(":memory:", settings, NOW)
+        self.assertEqual(model["coins"], 4)
+        self.assertEqual([c.args[0].split("/products/")[1].split("-")[0] for c in request.call_args_list[::2]],
+                         ["ETH", "LINK", "UNI", "AAVE"])
+        self.assertEqual(coach.load(settings)["ts"], NOW)
+        self.assertEqual(coach.COINS, ("BTC", "ETH", "SOL", "LTC", "ADA", "LINK", "DOGE", "AVAX", "XRP", "BCH"))
 
     def test_trains_advises_and_tells_grok_its_record(self):
         with closing(connect(self.path)) as db:

@@ -11,7 +11,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from . import feeds
-from .strategy import trigger
+from .book import utc
+from .strategy import ESTIMATED_FEE_PCT, trigger
 
 BRIDGE = Path(__file__).with_name("grokbot.mjs")
 WAIT_S = 180
@@ -129,7 +130,47 @@ def parse(reply, ticket, offered=(), most=3):
     raise ValueError("No usable answer")
 
 
-def question(settings, metrics, prices, changes, slot, floating, market, offered, ticket, advice=None):
+def intraday_changes(db, settings, held, prices, now):
+    moves = {s: {} for s in held}
+    for field, age in (("since_last_mark_pct", 0), ("change_15m_pct", 900), ("change_1h_pct", 3600)):
+        # The current mark is already in the book. For timed changes use the last mark
+        # at or before the cutoff, allowing a poll of drift but never filling a long gap.
+        row = db.execute("""SELECT ts, detail FROM snapshots WHERE mode=? AND ts<=?
+                            ORDER BY ts DESC, rowid DESC LIMIT 1""", (settings.mode, now - (age or 1))).fetchone()
+        if not row or not row["detail"] or (age and now - age - row["ts"] > settings.poll_s + 60):
+            continue
+        detail = json.loads(row["detail"])
+        for s in held:
+            prior = detail.get(s, {}).get("price")
+            if prior and prior > 0 and math.isfinite(prior):
+                moves[s][field] = round((prices[s] / prior - 1) * 100, 4)
+    return moves
+
+
+def paper_record(db, estimate_fees=False):
+    # Keep the book's realized results. Only fee-free books need a separate estimate.
+    basis = "before" if estimate_fees else "after"
+    closed = """FROM proposals AS c JOIN proposals AS o ON o.id=c.parent
+                WHERE c.mode='PAPER' AND o.mode='PAPER' AND c.action='UNWIND' AND o.action='OPEN'
+                AND c.realized IS NOT NULL"""
+    record = db.execute(f"""SELECT count(*) AS closed, count(CASE WHEN c.realized>0 THEN 1 END) AS wins,
+                           count(CASE WHEN c.realized<0 THEN 1 END) AS losses,
+                           round(total(c.realized), 8) AS total_{basis}_fees_usd """ + closed).fetchone()
+    recent = db.execute("""SELECT o.ts, o.prices, c.ts, c.prices, c.realized, o.quantities """ + closed +
+                        " ORDER BY c.ts DESC, c.id DESC LIMIT 10")
+    trades = []
+    for start, entry, end, exit_prices, result, quantities in recent:
+        open_prices, close_prices = json.loads(entry), json.loads(exit_prices)
+        trade = {"open_utc": utc(start), "open_prices": open_prices, "close_utc": utc(end), "close_prices": close_prices,
+                 "hours_held": round((end - start) / 3600, 4), f"result_{basis}_fees_usd": round(result, 8)}
+        if estimate_fees:
+            volume = sum(abs(q) * (open_prices[s] + close_prices[s]) for s, q in json.loads(quantities).items())
+            trade["fees_round_trip_usd"] = round(volume * ESTIMATED_FEE_PCT / 100, 8)
+        trades.append(trade)
+    return {"your_record": dict(record), "your_recent_trades": trades}
+
+
+def question(settings, metrics, prices, changes, slot, floating, market, offered, ticket, advice=None, moves=None, record=None):
     facts = {
         "coins": {s: {"price_usd": prices[s], "today_pct": round(changes[s] * 100, 2), "value_usd": round(v, 4),
                       "beta_to_btc": round(metrics.betas[s], 2)} for s, v in metrics.values.items()},
@@ -142,9 +183,27 @@ def question(settings, metrics, prices, changes, slot, floating, market, offered
         "market": {"coins_scanned": market["scanned"], "coins_up_today": market["up"], "shortlist": offered},
         "max_hedge_pct": settings.max_hedge_pct,
     } | ({"coach": advice} if advice else {})
+    cost = "each way costs about 1 percent in fees."
+    if settings.intraday:
+        for s, coin in facts["coins"].items():
+            coin.update((moves or {}).get(s, {}))
+        cost = (f"the paper fee is {settings.paper_fee_pct}% each way. Consider intraday moves, "
+                "but a move must beat the fees for a round trip to be worth trading.")
+    elif settings.own_record or settings.min_hold_h:
+        cost = f"estimated fees are {settings.paper_fee_pct or ESTIMATED_FEE_PCT:g}% each way."
+    if settings.intraday or settings.own_record:
+        facts.update(record or {})
+        cost += " Use your record and recent trades to avoid repeating losing patterns."
+    if settings.min_hold_h:
+        cost += f" Closes before {settings.min_hold_h:g} hours are refused unless the hedge is in profit after fees"
+        if settings.hold_stop_pct:
+            cost += f" or the price rose {settings.hold_stop_pct:g}% against it"
+        cost += "."
     into = ("into must be []." if not settings.grok_picks else
             "into says where that money goes: [] keeps it in USDC, the only choice that really lowers risk, or name up to "
             f"{settings.grok_picks} symbols from market.shortlist, split equally, if you expect them to beat my coins after costs.")
+    if settings.allowed:
+        into = f"Only {', '.join(settings.allowed)} and USDC are allowed. {into}"
     coach = ("coach is a small model trained on years of daily prices, with its record on years it had not seen. If passed_tests or "
              "enough_data is false, treat its suggestion as a weak hint. You still decide. " if advice else "")
     # One line: the bridge types this into the chat box, where a newline could send early.
@@ -154,8 +213,8 @@ def question(settings, metrics, prices, changes, slot, floating, market, offered
         f"{'' if settings.grok_bot.startswith(LOCAL) else ', and read public news or X if it helps'}: {json.dumps(facts)} "
         f"{coach}"
         "Choose HEDGE to open a hedge (only if open_hedge is null), CLOSE to end the open one, or HOLD to change nothing. "
-        "A hedge sells hedge_pct of the book from my coins into USDC, and closing it buys them back; each way costs about 1 "
-        f"percent in fees. {into} In legs, positive amounts were sold and negative were bought. "
+        f"A hedge sells hedge_pct of the book from my coins into USDC, and closing it buys them back; {cost} "
+        f"{into} In legs, positive amounts were sold and negative were bought. "
         "hedge_pct is above 0 and at most max_hedge_pct; use 0 for HOLD and CLOSE. "
         "Reply with one JSON object and nothing else, with these keys: "
         f'ticket (exactly "{ticket}"), action, hedge_pct, into, reason (one plain sentence under 160 characters).'
@@ -174,8 +233,15 @@ def consult(db, settings, metrics, prices, changes, slot, floating, market, now,
     """Ask and journal. Returns (call, error); exactly one is set."""
     ticket, call, error = secrets.token_hex(3), None, None
     try:
-        offered = with_trend(market["shortlist"], now) if settings.grok_picks else {}
-        prompt = question(settings, metrics, prices, changes, slot, floating, market, offered, ticket, advice)
+        picks = market["shortlist"] if settings.grok_picks else {}
+        if settings.allowed:
+            picks = {s: c for s, c in picks.items() if s in settings.allowed}
+        offered = with_trend(picks, now) if picks else {}
+        moves = intraday_changes(db, settings, metrics.values, prices, now) if settings.intraday else None
+        record = None
+        if settings.intraday or settings.own_record:
+            record = paper_record(db, estimate_fees=settings.own_record and not settings.paper_fee_pct)
+        prompt = question(settings, metrics, prices, changes, slot, floating, market, offered, ticket, advice, moves, record)
         call = parse(ask(settings.grok_bot, prompt, ticket), ticket, offered, settings.grok_picks)
     except (OSError, ValueError) as exc:
         error = str(exc)

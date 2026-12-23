@@ -6,6 +6,9 @@ from itertools import pairwise
 from statistics import covariance, stdev, variance
 
 
+ESTIMATED_FEE_PCT = 1.2
+
+
 @dataclass(frozen=True)
 class Settings:
     mode: str
@@ -22,6 +25,16 @@ class Settings:
     grok_bot: str = "Hedge"
     grok_every_s: int = 3600
     grok_picks: int = 3
+    paper_fee_pct: float = 0
+    intraday: int = 0
+    allowed_coins: str = ""
+    min_hold_h: float = 0
+    hold_stop_pct: float = 0
+    own_record: int = 0
+
+    @property
+    def allowed(self):
+        return tuple(self.allowed_coins.split(",")) if self.allowed_coins else ()
 
     @classmethod
     def load(cls, path="settings.txt"):
@@ -51,6 +64,14 @@ class Settings:
             raise ValueError("Invalid ENGINE or GROK_EVERY_S")
         if s.engine == "grok" and s.mode != "PAPER":
             raise ValueError("ENGINE grok is PAPER only")
+        if any(not re.fullmatch("[A-Z0-9]{1,16}", coin) for coin in s.allowed) or len(set(s.allowed)) != len(s.allowed):
+            raise ValueError("Invalid ALLOWED_COINS")
+        if not 0 <= s.paper_fee_pct <= 5 or s.intraday not in (0, 1):
+            raise ValueError("Invalid PAPER_FEE_PCT or INTRADAY")
+        if s.own_record not in (0, 1):
+            raise ValueError("Invalid OWN_RECORD")
+        if not 0 <= s.min_hold_h <= 168 or not 0 <= s.hold_stop_pct <= 50:
+            raise ValueError("Invalid MIN_HOLD_H or HOLD_STOP_PCT")
         if not (1 <= s.poll_s <= 3600 and s.daily_max_proposals >= 1
                 and 0 < s.unwind_pct < s.drawdown_trigger_pct <= 100
                 and s.vol_trigger_pct > 0 and s.max_funding_apr >= 0

@@ -16,6 +16,30 @@ CLOSES = [100 + (i % 2) * 0.1 for i in range(31)]
 
 
 class StrategyTests(unittest.TestCase):
+    def test_minimum_hold_limits(self):
+        with open("settings.local.txt") as f:
+            base = f.read()
+        for option in ("MIN_HOLD_H nan", "MIN_HOLD_H inf", "MIN_HOLD_H -0.1", "MIN_HOLD_H 168.1",
+                       "HOLD_STOP_PCT nan", "HOLD_STOP_PCT inf", "HOLD_STOP_PCT -0.1", "HOLD_STOP_PCT 50.1"):
+            with self.subTest(option), patch("builtins.open", return_value=io.StringIO(base + "\n" + option)), \
+                    self.assertRaises(ValueError):
+                Settings.load()
+        with patch("builtins.open", return_value=io.StringIO(base + "\nMIN_HOLD_H 168\nHOLD_STOP_PCT 50")):
+            settings = Settings.load()
+            self.assertEqual((settings.min_hold_h, settings.hold_stop_pct), (168, 50))
+
+    def test_paper_fee_and_record_limits(self):
+        with open("settings.local.txt") as f:
+            base = f.read()
+        for option in ("PAPER_FEE_PCT nan", "PAPER_FEE_PCT inf", "PAPER_FEE_PCT -1",
+                       "PAPER_FEE_PCT 5.01", "INTRADAY -1", "INTRADAY 2", "INTRADAY 0.5",
+                       "OWN_RECORD -1", "OWN_RECORD 2", "OWN_RECORD 0.5"):
+            with self.subTest(option), patch("builtins.open", return_value=io.StringIO(base + "\n" + option)), \
+                    self.assertRaises(ValueError):
+                Settings.load()
+        with patch("builtins.open", return_value=io.StringIO(base + "\nPAPER_FEE_PCT 5\nINTRADAY 1")):
+            self.assertEqual(Settings.load().paper_fee_pct, 5)
+
     def test_beta_from_daily_returns(self):
         def prices(scale):
             result = [100]
