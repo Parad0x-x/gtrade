@@ -86,11 +86,11 @@ def bots():
 
 
 def ask_local(model, prompt):
-    """One answer from Ollama on this PC. Nothing leaves it, and the graphics memory is freed straight after."""
+    """One answer from Ollama on this PC. Nothing leaves it. The model stays loaded, since another app on this PC may share it."""
     shape = {"type": "object", "required": ["ticket", "action", "hedge_pct", "into", "reason"], "properties": {
         "ticket": {"type": "string"}, "action": {"type": "string", "enum": sorted(ACTIONS)}, "hedge_pct": {"type": "number"},
         "into": {"type": "array", "items": {"type": "string"}}, "reason": {"type": "string"}}}
-    body = {"model": model, "prompt": prompt, "stream": False, "format": shape, "keep_alive": 0,
+    body = {"model": model, "prompt": prompt, "stream": False, "format": shape, "keep_alive": -1,
             "options": {"temperature": 0, "num_ctx": 8192}}
     try:
         with urlopen(Request("http://127.0.0.1:11434/api/generate", json.dumps(body).encode(),

@@ -140,7 +140,7 @@ never falls back to the rules. Every call is kept in the `calls` table. LIVE is 
 - After three checks in a row without an answer, the page shows a red warning with the reason. The hedge stays as it is.
 - Nothing is sent to an AI service, and the model cannot read news.
 - It cannot connect accounts or trade. Its data is in `%USERPROFILE%\hedge-desk-local`, apart from the main desk.
-- Each check loads the model for a few seconds, then frees the graphics memory.
+- The model stays loaded between checks, because another app on this PC uses the same model all day.
 - Compare: `python -m hedge_desk report --db "%USERPROFILE%\hedge-desk-local\local.db"`, then the same with `rules.db`.
 
 ### Constant trading test (PAPER only)
