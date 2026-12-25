@@ -332,6 +332,12 @@ def serve(db_path, settings, portfolio, host, port):
             self.send_error(404)
 
         def do_POST(self):
+            # Read the body before any refusal. Otherwise Windows can reset the connection before the client reads the answer.
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = -1
+            raw = self.rfile.read(size) if 0 < size <= 20000 else b""
             if not self.guard():
                 return
             if self.headers.get("X-Hedge-Desk") != "1":
@@ -346,10 +352,9 @@ def serve(db_path, settings, portfolio, host, port):
                 if self.client_address[0] != "127.0.0.1" or any(h in self.headers for h in PROXIED):
                     return self.reply(403, {"error": "Connect accounts on the computer that runs the desk"})
                 try:
-                    size = int(self.headers.get("Content-Length") or 0)
                     if not 0 < size <= 20000:
                         raise ValueError("Request too large")
-                    body = json.loads(self.rfile.read(size))
+                    body = json.loads(raw)
                     if not isinstance(body, dict):
                         raise ValueError("Bad request")
                     result = link(self.path.removeprefix("/api/connect/"), body)
