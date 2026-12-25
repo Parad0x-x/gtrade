@@ -153,6 +153,10 @@ It leaves an existing portfolio unchanged, including an earlier ETH-only one.
 - `ALLOWED_COINS ETH,LINK,UNI,AAVE` limits holdings, model picks and coach training to those four coins.
   A foreign holding stops the poll and is named in the log. BTC is priced only for beta. Other desks omit this
   setting and keep the usual coach training list.
+- `RULE_OPENS 1`: when the drawdown (over 5%) or volatility (over 50%) trigger fires and no hedge is open, the desk
+  opens one itself, half the book capped at 40%, without asking the model. The model is asked only while a hedge is
+  open, to close it. `MIN_HOLD_H 24` and `HOLD_STOP_PCT 2.4` refuse closes before 24 hours unless the hedge is in
+  profit after fees or the price rose 2.4% against it, so it cannot reopen and pay fees every few minutes.
 - Every two minutes the model can sell up to 40% into USDC, hold or buy back. `GROK_PICKS 0` prevents rotations
   into other coins. The 1,000 daily proposal limit covers all 720 scheduled checks.
 - With `INTRADAY 1`, each check includes moves since the previous mark, over 15 minutes and over an hour when

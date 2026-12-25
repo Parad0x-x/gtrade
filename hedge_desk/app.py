@@ -58,7 +58,7 @@ def state(db, settings, status):
     result = {
         "now": now,
         "settings": {k: v for k, v in vars(settings).items() if v or k not in (
-            "paper_fee_pct", "intraday", "allowed_coins", "min_hold_h", "hold_stop_pct", "own_record")},
+            "paper_fee_pct", "intraday", "allowed_coins", "min_hold_h", "hold_stop_pct", "own_record", "rule_opens")},
         "status": status,
         "marks": marks,
         "proposals": proposals,

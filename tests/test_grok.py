@@ -26,6 +26,8 @@ class LocalModelTests(unittest.TestCase):
         settings = Settings.load("settings.constant.txt")
         self.assertEqual(settings, replace(Settings.load("settings.local.txt"), grok_every_s=120, grok_picks=0,
                                            daily_max_proposals=1000, intraday=1, paper_fee_pct=1.2,
+                                           drawdown_trigger_pct=5, vol_trigger_pct=50, rule_opens=1,
+                                           min_hold_h=24, hold_stop_pct=2.4,
                                            allowed_coins="ETH,LINK,UNI,AAVE"))
         self.assertEqual((settings.mode, settings.grok_bot, settings.poll_s), ("PAPER", "ollama:gemma3:12b", 120))
         # Three requests per coin including BTC, scan (2) and optional notification (1).
@@ -71,8 +73,8 @@ class GrokTests(unittest.TestCase):
         return tuple(self.db.execute("SELECT seat,reason FROM kills ORDER BY rowid DESC").fetchone())
 
     def check_prompt(self, desk, digest):
-        # Full prompt bytes at 725dde8, including a closed trade for the constant desk.
-        settings = Settings.load(f"settings.{desk}.txt")
+        # Full prompt bytes (constant: with its 24 hour hold), including a closed trade for the constant desk.
+        settings = replace(Settings.load(f"settings.{desk}.txt"), rule_opens=0)  # The model opens here.
         with patch("hedge_desk.grok.secrets.token_hex", return_value="abc123"), \
                 patch("hedge_desk.desk.portfolio", return_value={"ETH": 1}):
             self.tick(NOW, settings=settings, action="HEDGE", hedge_pct=40)
@@ -84,7 +86,7 @@ class GrokTests(unittest.TestCase):
         self.check_prompt("local", "cdfb0995332a80e77b4e3ddeea491c52e4e3fa54060a234fa976464d63f50403")
 
     def test_constant_prompt_unchanged(self):
-        self.check_prompt("constant", "3c2b03418aed2217395f803a1e4cf00201b0ec065e2c65ef86d3375205286197")
+        self.check_prompt("constant", "ba1b52b3cbbf81ffbd3319ced4fb328de4990139ab8c6a786b99d133f41bc9ec")
 
     def test_minimum_hold_refuses_bounce_until_expiry(self):
         settings = Settings.load("settings.grok.txt")
@@ -185,7 +187,7 @@ class GrokTests(unittest.TestCase):
         self.assertNotIn("allowed_coins", state(self.db, GROK, {})["settings"])
 
     def test_constant_hedges_its_four_coins_and_requires_every_price(self):
-        settings = Settings.load("settings.constant.txt")
+        settings = replace(Settings.load("settings.constant.txt"), rule_opens=0)
         held = {"ETH": 0.003, "LINK": 0.2, "UNI": 0.3, "AAVE": 0.015}
         with patch("hedge_desk.desk.portfolio", return_value=held):
             self.tick(NOW, settings=settings, action="HEDGE", hedge_pct=40)
@@ -197,6 +199,18 @@ class GrokTests(unittest.TestCase):
             self.tick(NOW + 120, settings=settings, action="CLOSE")
             self.assertEqual(self.last_kill(), ("WATCHER", "no data"))
             self.assertEqual(self.ask.call_count, 1)
+
+    def test_rule_opens_and_the_model_only_closes(self):
+        settings = replace(GROK, rule_opens=1, min_hold_h=24, paper_fee_pct=1.2)
+        self.tick(NOW, settings=settings, action="HEDGE", hedge_pct=40)
+        self.assertEqual((self.last_kill(), self.ask.call_count), (("TRIGGER", "calm"), 0))
+        self.tick(NOW + 3600, 80, settings=settings, action="HOLD")  # The rule flags a drawdown.
+        row = self.db.execute("SELECT * FROM proposals").fetchone()
+        self.assertEqual((row["action"], row["reason"], self.ask.call_count), ("OPEN", "drawdown", 0))
+        self.tick(NOW + 7200, 80, settings=settings, action="CLOSE")
+        self.assertEqual((self.last_kill(), self.ask.call_count), (("RISK", "minimum hold"), 1))
+        self.tick(NOW + 26 * 3600, 80, settings=settings, action="CLOSE")
+        self.assertEqual(self.db.execute("SELECT action FROM proposals ORDER BY id DESC").fetchone()[0], "UNWIND")
 
     def test_grok_opens_capped_and_closes(self):
         self.tick(NOW, action="HEDGE", hedge_pct=95)  # No rule trigger at this price: the call is Grok's.
@@ -320,6 +334,19 @@ class GrokTests(unittest.TestCase):
         self.assertEqual(last["change_15m_pct"], 12.5)
         self.assertEqual(last["change_1h_pct"], -10)
         self.assertNotIn("change_15m_pct", ask(NOW + 7200, 91))
+
+    def test_intraday_makes_a_flagged_rule_the_default(self):
+        settings = replace(GROK, intraday=1, paper_fee_pct=1.2)
+        def ask(dd, slot=None):
+            return grok.question(settings, Measures({"BTC": 100}, {"BTC": 1}, dd, 1), {"BTC": 100}, {"BTC": 0},
+                                 slot, 0, {"scanned": 1, "up": 0}, {}, "t")
+        self.assertIn("HEDGE is the default", ask(settings.drawdown_trigger_pct + 1))
+        self.assertNotIn("HEDGE is the default", ask(0))
+        slot = {"quantities": "{}", "prices": "{}"}
+        self.assertNotIn("HEDGE is the default", ask(settings.drawdown_trigger_pct + 1, slot))
+        self.assertNotIn("HEDGE is the default", grok.question(
+            GROK, Measures({"BTC": 100}, {"BTC": 1}, GROK.drawdown_trigger_pct + 1, 1), {"BTC": 100}, {"BTC": 0},
+            None, 0, {"scanned": 1, "up": 0}, {}, "t"))
 
     def test_intraday_off_preserves_the_prompt(self):
         prompt = grok.question(GROK, Measures({"BTC": 100}, {"BTC": 1}, 0, 1), {"BTC": 100}, {"BTC": 0},

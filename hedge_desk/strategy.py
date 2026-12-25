@@ -31,6 +31,7 @@ class Settings:
     min_hold_h: float = 0
     hold_stop_pct: float = 0
     own_record: int = 0
+    rule_opens: int = 0
 
     @property
     def allowed(self):
@@ -68,8 +69,8 @@ class Settings:
             raise ValueError("Invalid ALLOWED_COINS")
         if not 0 <= s.paper_fee_pct <= 5 or s.intraday not in (0, 1):
             raise ValueError("Invalid PAPER_FEE_PCT or INTRADAY")
-        if s.own_record not in (0, 1):
-            raise ValueError("Invalid OWN_RECORD")
+        if s.own_record not in (0, 1) or s.rule_opens not in (0, 1):
+            raise ValueError("Invalid OWN_RECORD or RULE_OPENS")
         if not 0 <= s.min_hold_h <= 168 or not 0 <= s.hold_stop_pct <= 50:
             raise ValueError("Invalid MIN_HOLD_H or HOLD_STOP_PCT")
         if not (1 <= s.poll_s <= 3600 and s.daily_max_proposals >= 1

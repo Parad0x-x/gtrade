@@ -122,6 +122,13 @@ def poll(db, settings, path, now=None):
 
 
 def _grok_poll(db, settings, now, slot, legs, holdings, prices, changes, metrics, floating):
+    if settings.rule_opens and not slot:
+        # The simple rule opens; the model is only asked once a hedge is open, to close it.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM proposals WHERE mode=? AND slot IS NOT NULL", (settings.mode,)).fetchone():
+                return kill(db, now, settings.mode, "RISK", "hedge changed while asking")
+            return _propose(db, settings, now, slot, legs, holdings, prices, changes, metrics, floating)
     try:
         market = grok.scan(db, holdings, now)
     except ValueError as exc:

@@ -189,6 +189,9 @@ def question(settings, metrics, prices, changes, slot, floating, market, offered
             coin.update((moves or {}).get(s, {}))
         cost = (f"the paper fee is {settings.paper_fee_pct}% each way. Consider intraday moves, "
                 "but a move must beat the fees for a round trip to be worth trading.")
+        if not slot and facts["simple_rule_says"] != "calm":
+            cost += (" simple_rule_says is not calm, so HEDGE is the default: choose it unless you name a specific sign "
+                     "that the move is over. The coach's hint and the fees alone are not reasons to hold.")
     elif settings.own_record or settings.min_hold_h:
         cost = f"estimated fees are {settings.paper_fee_pct or ESTIMATED_FEE_PCT:g}% each way."
     if settings.intraday or settings.own_record:
