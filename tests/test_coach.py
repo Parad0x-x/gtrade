@@ -23,7 +23,7 @@ def prices(n, step=0.001):
 
 
 def metrics(dd=20, vol=50, trend=-10, book=100):
-    return SimpleNamespace(dd=dd, vol=vol, trend=trend, book=book)
+    return SimpleNamespace(dd=dd, vol=vol, trend=trend, trend30=0, book=book)
 
 
 class CoachTests(unittest.TestCase):
@@ -47,8 +47,25 @@ class CoachTests(unittest.TestCase):
     def test_learns_to_hedge_falls_and_not_rises(self):
         model = coach.learn([("down", -0.02, "down"), ("up", 0.02, "up")] * 300 + [("rare", -0.5, "up")], SIZE)
         self.assertEqual([coach.choose(model, s, held) for s in ("down", "up") for held in (0, 1)], [1, 1, 0, 0])
-        # One scary day, or a situation never seen, is not evidence: change nothing.
-        self.assertEqual([coach.choose(model, s, held) for s in ("rare", "new") for held in (0, 1)], [0, 1, 0, 1])
+        # One scary day, or a situation never seen, is not evidence: stay hedged.
+        self.assertEqual([coach.choose(model, s, held) for s in ("rare", "new") for held in (0, 1)], [1, 1, 1, 1])
+        # A tiny edge for no hedge is not enough to drop it.
+        model["q"]["up"] = [[coach.EDGE / 2, 0.0], [coach.EDGE / 2, 0.0]]
+        self.assertEqual([coach.choose(model, "up", held) for held in (0, 1)], [1, 1])
+
+    def test_situation_adds_month_trend_and_breadth(self):
+        self.assertEqual(coach.bucket(20, 50, -10, -20, 0.1), "21000")
+        self.assertEqual(coach.bucket(0, 0, 10, 20, 0.9), "00222")
+        self.assertEqual(coach.bucket(0, 0, 0), "0011x")
+        closes = {c: {d * DAY: 100 + (d if c != "C" else -d) for d in range(10)} for c in "ABC"}
+        wide = coach.breadth(closes)
+        self.assertEqual(min(wide), 7 * DAY)
+        self.assertAlmostEqual(wide[9 * DAY], 2 / 3)
+        self.assertEqual(coach.breadth({"A": closes["A"]}), {})  # One coin is not breadth.
+
+    def test_an_older_model_is_ignored(self):
+        coach.MODEL.write_text('{"ts": 1, "version": 1}')
+        self.assertIsNone(coach.load())
 
     def test_a_day_never_sees_later_prices_and_gaps_are_skipped(self):
         full = prices(80)
@@ -72,6 +89,8 @@ class CoachTests(unittest.TestCase):
             return {"coach": mine, "rules": rules, "always": always}
         self.assertTrue(coach.passed([year(5), year(5), year(-1)]))
         self.assertFalse(coach.passed([year(5, always=6)] * 3))
+        self.assertFalse(coach.passed([year(5, always=4.5)] * 3))  # Half a point a year over always hedging is a tie.
+        self.assertTrue(coach.passed([year(5, always=3.5)] * 3))
         self.assertFalse(coach.passed([year(5, rules=6)] * 3))
         self.assertFalse(coach.passed([year(50), year(-1), year(-1)]))
 

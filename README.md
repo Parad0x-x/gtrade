@@ -174,10 +174,14 @@ It leaves an existing portfolio unchanged, including an earlier ETH-only one.
 own record. It never opens, closes or sends anything; Grok still makes the call.
 
 - **Learns from:** every daily close Coinbase has for 10 large coins (up to 10 years), plus the desk's own daily readings, each
-  counted 5 times. Situation: distance below the 30d peak, 7d volatility, 7d trend, and whether a hedge is open.
+  counted 5 times. Situation: distance below the 30d peak, 7d volatility, 7d and 30d trend, how many of its training coins
+  rose over the week (breadth, from the last completed day), and whether a hedge is open.
+- **Hedged by default:** it suggests no hedge only where at least 100 past days say that beat hedging by a clear margin.
+  Anywhere else it suggests staying hedged. In tests this tied always hedging (about 0.1 to 0.2% a year better) with a much
+  smaller worst fall than the earlier version (about 40% instead of 48%).
 - **Reward:** the day's growth of the book with the hedge minus without it, after a 1.2% fee each way.
 - **Tested** on each of the last 5 years after learning only from the years before. It passes only if it beats never hedging, the
-  simple rules and always hedging. Grok is told when it has not passed. Past results do not promise future ones, and the 10
+  simple rules, and always hedging by at least 1% a year, so a tie is not a pass. Grok is told when it has not passed. Past results do not promise future ones, and the 10
   coins move together, so the tests are less independent than the day count suggests.
 - The app retrains it once a day into `coach.json` (gitignored). A model over a week old is ignored.
 

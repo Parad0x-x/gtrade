@@ -58,6 +58,7 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(m.book, 180)
         self.assertAlmostEqual(m.betas["BTC"], 1)
         self.assertLess(m.vol, 5)  # Intraday drop is not a completed return.
+        self.assertAlmostEqual(m.trend30, (180 / (2 * CLOSES[1]) - 1) * 100)  # Today against 30 days ago.
 
     def test_strict_trigger_thresholds(self):
         m = Measures({}, {}, 10, 80)

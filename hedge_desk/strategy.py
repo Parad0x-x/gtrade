@@ -122,6 +122,7 @@ class Measures:
     dd: float
     vol: float
     trend: float = 0  # Percent over the last 7 days.
+    trend30: float = 0  # Percent over the last 30 days.
 
     @property
     def book(self):
@@ -138,7 +139,7 @@ def measure(holdings, series, prior_peak=0):
     vol = stdev(returns(history[-8:])) * math.sqrt(365) * 100
     if not all(map(math.isfinite, [book, dd, vol, *betas.values()])) or book <= 0:
         raise ValueError("Invalid portfolio metrics")
-    return Measures(values, betas, dd, vol, (book / history[-7] - 1) * 100)
+    return Measures(values, betas, dd, vol, (book / history[-7] - 1) * 100, (book / history[1] - 1) * 100)
 
 
 def trigger(m, settings):

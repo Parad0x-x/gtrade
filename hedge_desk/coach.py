@@ -22,12 +22,28 @@ EPOCHS = 8
 TEST_YEARS = 5
 LIVE_WEIGHT = 5  # The desk's own days are few, so each one counts as this many market days.
 MIN_SEEN = 100  # Fewer past days than this in a situation is not enough to advise.
+EDGE = 0.005  # Leave the hedge off only when the past says that beats hedging by at least this much log growth.
+MIN_EDGE_PCT = 1  # Passing needs this much more yearly growth than always hedging; a tie is not a pass.
+VERSION = 2  # Situations include the 30 day trend and breadth. Older models do not match them.
 MAX_AGE = 7 * DAY
 
 
-def bucket(dd, vol, trend):
-    """The situation: how far below the 30d peak, how wild the last week was, and which way it went."""
-    return (f"{sum(dd >= x for x in (5, 15, 30))}{sum(vol >= x for x in (40, 80))}{sum(trend >= x for x in (-5, 5))}")
+def bucket(dd, vol, trend, trend30=0, breadth=None):
+    """The situation: how far below the 30d peak, how wild the last week was, which way the last week and month went,
+    and how many of the training coins rose over the week (x when unknown)."""
+    wide = "x" if breadth is None else sum(breadth >= x for x in (1 / 3, 2 / 3))
+    return (f"{sum(dd >= x for x in (5, 15, 30))}{sum(vol >= x for x in (40, 80))}{sum(trend >= x for x in (-5, 5))}"
+            f"{sum(trend30 >= x for x in (-10, 10))}{wide}")
+
+
+def breadth(closes):
+    """{day: share of coins above their close 7 days earlier}, only for days with at least 3 coins."""
+    up = {}
+    for prices in closes.values():
+        for day, price in prices.items():
+            if day - 7 * DAY in prices:
+                up.setdefault(day, []).append(price > prices[day - 7 * DAY])
+    return {day: fmean(v) for day, v in up.items() if len(v) >= 3}
 
 
 def reward(ret, held, hold, size):
@@ -36,7 +52,7 @@ def reward(ret, held, hold, size):
     return math.log((1 - fee) * (1 + ret * (1 - size * hold)) / (1 + ret))
 
 
-def days(closes):
+def days(closes, wide=None):
     """[(day, situation, return over the next day, drawdown, vol)], each using only prices known on that day."""
     rows, out = sorted(closes.items()), []
     for i in range(31, len(rows) - 1):
@@ -47,7 +63,8 @@ def days(closes):
         peak = max(window[-31:])
         vol = stdev(b / a - 1 for a, b in zip(past[-8:], past[-7:])) * math.sqrt(365) * 100
         dd = 100 * (peak - price) / peak
-        out.append((rows[i][0], bucket(dd, vol, (price / past[-7] - 1) * 100), rows[i + 1][1] / price - 1, dd, vol))
+        situation = bucket(dd, vol, (price / past[-7] - 1) * 100, (price / window[1] - 1) * 100, (wide or {}).get(rows[i][0]))
+        out.append((rows[i][0], situation, rows[i + 1][1] / price - 1, dd, vol))
     return out
 
 
@@ -78,11 +95,11 @@ def learn(moves, size, seed=1):
 
 
 def choose(model, situation, held):
-    """1 to hold a hedge, 0 to hold none. Too little evidence means change nothing."""
+    """1 to hold a hedge, 0 to hold none. Hedged unless the past clearly says no hedge does better."""
     if model["seen"].get(situation, 0) < MIN_SEEN:
-        return held
+        return 1
     none, hedge = model["q"][situation][held]
-    return int(hedge > none)
+    return int(none - hedge <= EDGE)
 
 
 def run(rows, pick, size):
@@ -130,8 +147,8 @@ def exam(history, settings, size):
 
 
 def download(now, coins=None):
-    """Every completed daily close Coinbase has for each coin, up to 10 years."""
-    today, history = now // DAY * DAY, {}
+    """(rows per coin, breadth by day) from every completed daily close Coinbase has for each coin, up to 10 years."""
+    today, every = now // DAY * DAY, {}
 
     def iso(ts):
         return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -152,12 +169,12 @@ def download(now, coins=None):
             closes |= fresh
             end -= 300 * DAY
             time.sleep(0.12)  # Stay under Coinbase's public limit.
-        rows = days(closes)
-        if rows:
-            history[coin] = rows
+        every[coin] = closes
+    wide = breadth(every)
+    history = {coin: rows for coin, closes in every.items() if (rows := days(closes, wide))}
     if not history:
         raise ValueError("coach has no price history")
-    return history
+    return history, wide
 
 
 def own_days(db):
@@ -170,14 +187,16 @@ def own_days(db):
 def train(db_path, settings, now=None):
     now = int(time.time()) if now is None else now
     size = settings.max_hedge_pct / 100
-    history = download(now, settings.allowed)
+    history, wide = download(now, settings.allowed)
     with closing(connect(db_path)) as db:
         own = [(a["situation"], b["book"] / a["book"] - 1, b["situation"]) for a, b in own_days(db)]
     model = learn([m for rows in history.values() for m in steps(rows)] + own * LIVE_WEIGHT, size)
     tests = exam(history, settings, size)
     model |= {"ts": now, "size": size, "days": sum(map(len, history.values())), "coins": len(history), "own_days": len(own),
               "since": datetime.fromtimestamp(min(rows[0][0] for rows in history.values()), UTC).year, "tests": tests,
-              "passed": passed(tests)}
+              "passed": passed(tests), "version": VERSION,
+              # shortcut: breadth is the last completed day's, at most a day old with daily retraining; fetch live closes if it ever matters.
+              "breadth": wide[max(wide)] if wide else None}
     if settings.allowed:
         model["allowed_coins"] = settings.allowed_coins
     temporary = MODEL.with_suffix(".tmp")
@@ -187,14 +206,19 @@ def train(db_path, settings, now=None):
 
 
 def passed(tests):
-    """Useful only if it beat no hedge, the simple rules and simply always hedging overall, and no hedge in most unseen years."""
+    """Useful only if it beat no hedge and the simple rules overall, always hedging by MIN_EDGE_PCT a year, and no hedge in
+    most unseen years."""
     total = {k: sum(math.log(1 + t[k] / 100) for t in tests) for k in ("coach", "rules", "always")}
-    return total["coach"] > max(0, total["rules"], total["always"]) and sum(t["coach"] > 0 for t in tests) > len(tests) / 2
+    edge = len(tests) * math.log(1 + MIN_EDGE_PCT / 100)
+    return (total["coach"] > max(0, total["rules"], total["always"] + edge)
+            and sum(t["coach"] > 0 for t in tests) > len(tests) / 2)
 
 
 def load(settings=None):
     try:
         model = json.loads(MODEL.read_text(encoding="utf-8"))
+        if model and model.get("version") != VERSION:
+            return None
         if settings and model and model.get("allowed_coins", "") != settings.allowed_coins:
             return None
         return model
@@ -204,7 +228,8 @@ def load(settings=None):
 
 def advise(db, settings, metrics, holdings, hedged, hedge_pnl, now):
     """What the coach would do now with its record, or None without a current model. Also writes down today's reading to learn from."""
-    situation, model = bucket(metrics.dd, metrics.vol, metrics.trend), load(settings)
+    model = load(settings)
+    situation = bucket(metrics.dd, metrics.vol, metrics.trend, metrics.trend30, model and model.get("breadth"))
     usable = model and now - model["ts"] <= MAX_AGE and model["size"] == settings.max_hedge_pct / 100
     want = choose(model, situation, int(hedged)) if usable else None
     with db:
@@ -231,6 +256,7 @@ def record(db, model):
     return {"passed_tests": model["passed"], "tested_years": len(tests), "years_it_beat_no_hedge": sum(t["coach"] > 0 for t in tests),
             "yearly_gain_vs_no_hedge_pct": round(growth["coach"], 1), "simple_rule_yearly_gain_pct": round(growth["rules"], 1),
             "always_hedged_yearly_gain_pct": round(growth["always"], 1),
+            "yearly_edge_vs_always_hedged_pct": round((1 + growth["coach"] / 100) / (1 + growth["always"] / 100) * 100 - 100, 1),
             "avg_worst_fall_pct": round(fmean(t["fall"] for t in tests), 1),
             "avg_worst_fall_unhedged_pct": round(fmean(t["fall_unhedged"] for t in tests), 1),
             "live_days": count, "live_gain_pct": round((math.exp(mine) - 1) * 100, 2),
